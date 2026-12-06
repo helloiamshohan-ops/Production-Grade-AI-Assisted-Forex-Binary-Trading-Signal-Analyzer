@@ -43,7 +43,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _apply_overrides(settings, args) -> object:
+def _apply_overrides(settings, args):
     data_source = settings.data_source
     signals = settings.signals
     if args.synthetic:

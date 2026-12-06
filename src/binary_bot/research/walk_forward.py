@@ -102,7 +102,7 @@ class WalkForwardAnalyzer:
         )
         train_metrics: list[PerformanceMetrics] = []
         test_metrics: list[PerformanceMetrics] = []
-        test_outcomes: list[list] = []
+        test_outcome_groups: list[list] = []
         for window in windows:
             train = candles[window.train_start : window.train_end]
             test = candles[window.test_start : window.test_end]
@@ -122,13 +122,15 @@ class WalkForwardAnalyzer:
                 for outcome in test_result.outcomes
                 if test_start_time <= outcome.entry_time <= test_end_time
             ]
-            train_metrics.append(train_result.metrics)
+            train_metrics.append(
+                train_result.metrics or compute_metrics([], scope=f"wf-train:{symbol}")
+            )
             test_metrics.append(compute_metrics(test_outcomes, scope=f"wf:{symbol}"))
-            test_outcomes.append(list(test_outcomes))
+            test_outcome_groups.append(list(test_outcomes))
             log.info(
                 "Walk-forward window %d: train %d signals, test %d signals",
                 window.index,
-                train_result.metrics.total,
+                train_result.metrics.total if train_result.metrics else 0,
                 len(test_outcomes),
             )
         return WalkForwardResult(
@@ -136,5 +138,5 @@ class WalkForwardAnalyzer:
             windows=windows,
             train_metrics=train_metrics,
             test_metrics=test_metrics,
-            test_outcomes=test_outcomes,
+            test_outcomes=test_outcome_groups,
         )

@@ -121,7 +121,7 @@ class Dashboard(QWidget):
     # -- refreshing ---------------------------------------------------------- #
     def _on_tab_changed(self, index: int) -> None:
         widget = self._tabs.widget(index)
-        if hasattr(widget, "refresh"):
+        if widget is not None and hasattr(widget, "refresh"):
             widget.refresh()
 
     def _update_clock(self) -> None:
@@ -148,7 +148,7 @@ class Dashboard(QWidget):
 
         current_index = self._tabs.currentIndex()
         widget = self._tabs.widget(current_index)
-        if current_index in {1, 3} and hasattr(widget, "refresh"):
+        if widget is not None and current_index in {1, 3} and hasattr(widget, "refresh"):
             widget.refresh()
 
         if self._history._pair.count() <= 1:

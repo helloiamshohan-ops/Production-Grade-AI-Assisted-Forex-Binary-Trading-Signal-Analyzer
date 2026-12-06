@@ -117,6 +117,7 @@ class StatisticalStrategy(Strategy):
             and call_prob is not None
             and (1.0 - call_prob) >= prob_threshold
         ):
+            assert call_prob is not None
             put_prob = 1.0 - call_prob
             strength = strength_from_signals(
                 clamp_unit((put_prob - 0.5) / 0.2),
@@ -129,7 +130,8 @@ class StatisticalStrategy(Strategy):
                 confidence=clamp_unit((put_prob - 0.5) / 0.15) * 0.5 + 0.3,
                 reason=(
                     f"Statistical continuation: P(down)={put_prob:.2f} "
-                    f"(CI {1-ci_high:.2f}-{1-ci_low:.2f}), persistence {persistence:.2f}"
+                    f"(CI {1 - (ci_high or 0.0):.2f}-{1 - (ci_low or 0.0):.2f}), "
+                    f"persistence {persistence:.2f}"
                 ),
                 evidence=evidence,
                 invalidating=["conditional probability falls below 0.52"],

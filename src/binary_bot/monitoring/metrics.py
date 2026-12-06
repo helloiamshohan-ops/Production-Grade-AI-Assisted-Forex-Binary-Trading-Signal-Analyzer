@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 import time
 from collections import defaultdict, deque
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
 
 @dataclass(slots=True)
@@ -62,5 +62,5 @@ class MetricsRegistry:
             return {
                 "counters": dict(self._counters),
                 "gauges": dict(self._gauges),
-                "timers": {name: vars(stats) for name, stats in timers.items()},
+                "timers": {name: asdict(stats) for name, stats in timers.items()},
             }

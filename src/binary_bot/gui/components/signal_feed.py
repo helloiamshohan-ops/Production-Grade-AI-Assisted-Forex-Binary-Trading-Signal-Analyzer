@@ -33,9 +33,11 @@ class SignalFeed(QTableWidget):
         for row, event in enumerate(items):
             self.setItem(row, 0, _item(format_local(event.published_at)))
             self.setItem(row, 1, _item(event.symbol))
-            direction = self.setItem(row, 2, _item(event.direction))
-            color = QColor("#3fb950") if event.direction == "CALL" else QColor("#e5534b")
-            direction.setForeground(color)
+            self.setItem(row, 2, _item(event.direction))
+            direction = self.item(row, 2)
+            if direction is not None:
+                color = QColor("#3fb950") if event.direction == "CALL" else QColor("#e5534b")
+                direction.setForeground(color)
             self.setItem(
                 row,
                 3,

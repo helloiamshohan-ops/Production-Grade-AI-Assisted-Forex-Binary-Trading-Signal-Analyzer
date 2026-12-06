@@ -5,7 +5,7 @@ from __future__ import annotations
 import csv
 from datetime import datetime
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QDateTime, Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QDateTimeEdit,
@@ -57,10 +57,14 @@ class HistoryPage(QWidget):
         )
         self._from = QDateTimeEdit()
         self._from.setCalendarPopup(True)
-        self._from.setDateTime(datetime.now().replace(hour=0, minute=0, second=0))
+        self._from.setDateTime(
+            QDateTime.fromString(
+                datetime.now().replace(hour=0, minute=0, second=0).isoformat(), Qt.DateFormat.ISODate
+            )
+        )
         self._to = QDateTimeEdit()
         self._to.setCalendarPopup(True)
-        self._to.setDateTime(datetime.now())
+        self._to.setDateTime(QDateTime.fromString(datetime.now().isoformat(), Qt.DateFormat.ISODate))
         self._refresh = QPushButton("Refresh")
         self._refresh.clicked.connect(self.load)
         self._export = QPushButton("Export CSV")
@@ -103,8 +107,8 @@ class HistoryPage(QWidget):
         strategy = (
             None if self._strategy.currentIndex() == 0 else self._strategy.currentText()
         )
-        start = self._from.dateTime().toPyDateTime().replace(tzinfo=None)
-        end = self._to.dateTime().toPyDateTime().replace(tzinfo=None)
+        start = self._from.dateTime().toPython()
+        end = self._to.dateTime().toPython()
         try:
             records = repos.signals.list_signals(
                 pair=pair,

@@ -1,0 +1,47 @@
+name: Tests
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  research:
+    name: Research regression (deterministic fixtures)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install
+        run: pip install -e ".[dev]"
+      - name: Research tests
+        run: pytest tests/research tests/strategies -q
+      - name: Deterministic fixture regression
+        run: python scripts/run_fixture_regression.py
+
+  packaging:
+    name: Packaging smoke (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install
+        run: pip install -e ".[dev,mt5]"
+      - name: Build executable
+        run: python scripts/build_windows.py
+      - name: Validate executable
+        run: python scripts/validate_release.py dist/BinaryBot.exe
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BinaryBot-win64
+          path: dist/

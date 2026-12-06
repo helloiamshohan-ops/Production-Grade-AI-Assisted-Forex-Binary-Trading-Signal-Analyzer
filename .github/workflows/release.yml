@@ -1,0 +1,87 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release (e.g. 1.0.0)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build Windows release
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install
+        run: pip install -e ".[dev,mt5]"
+      - name: Determine version
+        id: version
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "VERSION=${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Update version metadata
+        shell: bash
+        run: |
+          sed -i "s/__version__ = \".*\"/__version__ = \"${{ steps.version.outputs.VERSION }}\"/" src/binary_bot/__init__.py
+      - name: Run tests
+        run: pytest -q
+      - name: Build executable
+        run: python scripts/build_windows.py
+      - name: Validate executable
+        run: python scripts/validate_release.py dist/BinaryBot.exe
+      - name: Create portable archive
+        shell: pwsh
+        run: |
+          Compress-Archive -Path dist/BinaryBot.exe -DestinationPath dist/BinaryBot-${{ steps.version.outputs.VERSION }}-win64.zip
+      - name: Generate SBOM / provenance
+        shell: bash
+        run: |
+          pip install pip-licenses || true
+          {
+            echo "version: ${{ steps.version.outputs.VERSION }}";
+            echo "commit: ${{ github.sha }}";
+            echo "built_at: $(date -u +%Y-%m-%dT%H:%M:%SZ)";
+            echo "runner: ${{ runner.os }}";
+          } > dist/provenance.txt
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ steps.version.outputs.VERSION }}
+          path: dist/
+
+  publish:
+    name: Publish GitHub release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-${{ needs.build.outputs.version }}
+          path: dist
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.build.outputs.version }}
+          name: Binary Bot v${{ needs.build.outputs.version }}
+          body_path: RELEASE_NOTES.md
+          files: |
+            dist/BinaryBot.exe
+            dist/BinaryBot-${{ needs.build.outputs.version }}-win64.zip
+            dist/provenance.txt
+          prerelease: true

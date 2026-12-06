@@ -71,7 +71,10 @@ def calibration_report(
 
     usable_bins = [b for b in report_bins if b.count >= min_samples_per_bin and b.gap is not None]
     if usable_bins:
-        ece = sum(abs(b.gap) * b.count for b in usable_bins) / sum(b.count for b in usable_bins)
+        ece = (
+            sum(abs(b.gap) * b.count for b in usable_bins if b.gap is not None)
+            / sum(b.count for b in usable_bins)
+        )
         brier = sum((b.mean_score - (b.empirical_win_rate or 0.0)) ** 2 for b in usable_bins) / len(
             usable_bins
         )

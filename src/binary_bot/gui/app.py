@@ -98,7 +98,8 @@ class GuiApplication:
     def __init__(self, settings, *, headless: bool = False) -> None:
         self.settings = settings
         self.application = Application(settings, headless=headless)
-        self.qapp = QApplication.instance() or QApplication(sys.argv)
+        instance = QApplication.instance()
+        self.qapp = instance if isinstance(instance, QApplication) else QApplication(sys.argv)
         self.qapp.setApplicationName(__app_name__)
         self.qapp.setApplicationVersion(__version__)
         self._apply_theme()
