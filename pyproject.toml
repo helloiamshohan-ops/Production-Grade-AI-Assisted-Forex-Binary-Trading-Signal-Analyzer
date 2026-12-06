@@ -7,7 +7,7 @@ name = "binary-bot"
 version = "0.1.0"
 description = "Binary Bot - AI-assisted Forex binary options signal analyzer (signal-only, MT5 market data)"
 readme = "README.md"
-requires-python = ">=3.11,<3.13"
+requires-python = ">=3.11,<3.14"
 license = { text = "MIT" }
 authors = [{ name = "Binary Bot Project" }]
 keywords = ["forex", "mt5", "signals", "binary-options", "technical-analysis"]
