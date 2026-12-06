@@ -34,11 +34,14 @@ def test_gui_modules_import():
 
 
 @pytest.mark.gui
-def test_pair_card_constructs(qtbot):
+def test_pair_card_constructs():
+    from PySide6.QtWidgets import QApplication
+
     from binary_bot.gui.components.pair_card import PairCard
 
+    app = QApplication.instance() or QApplication([])
+    assert app is not None
     card = PairCard("EURUSD")
-    qtbot.addWidget(card)
     card.update_from_snapshot(
         {
             "price": 1.1,

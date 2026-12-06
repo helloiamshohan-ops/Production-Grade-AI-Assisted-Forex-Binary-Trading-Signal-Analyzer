@@ -34,7 +34,6 @@ dependencies = [
 mt5 = ["MetaTrader5>=5.0.45"]
 dev = [
     "pytest>=7.4",
-    "pytest-qt>=4.2",
     "pytest-cov>=4.1",
     "ruff>=0.1.9",
     "mypy>=1.7",
@@ -74,6 +73,9 @@ exclude = [".venv", "build", "dist"]
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "N", "W"]
 ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["binary_bot", "tests"]
 
 [tool.mypy]
 python_version = "3.11"

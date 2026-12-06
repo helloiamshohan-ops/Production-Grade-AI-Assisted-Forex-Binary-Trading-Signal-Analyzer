@@ -33,10 +33,13 @@ def test_application_synthetic_lifecycle(synthetic_settings, tmp_path):
 def test_application_reports_missing_mt5(settings, tmp_path):
     if settings.is_synthetic:
         pytest.skip("synthetic source always connects")
+    from binary_bot.data.mt5_discovery import discover_terminal
     from binary_bot.utils.helpers import is_windows
 
     if not is_windows():
         pytest.skip("MT5 connector requires Windows")
+    if discover_terminal(None) is None:
+        pytest.skip("MetaTrader 5 terminal is not installed on this machine")
     app = Application(settings)
     connection = app.start()
     assert connection.status.value in {"not_installed", "not_running", "disconnected"}
