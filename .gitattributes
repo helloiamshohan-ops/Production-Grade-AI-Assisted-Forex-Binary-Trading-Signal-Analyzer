@@ -1,0 +1,22 @@
+* text=auto eol=lf
+*.py text eol=lf
+*.toml text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.qss text eol=lf
+*.json text eol=lf
+
+# Windows executables and binaries
+*.exe binary
+*.dll binary
+*.ico binary
+*.png binary
+*.jpg binary
+*.ttf binary
+*.woff binary
+*.woff2 binary
+
+# Lua / build scripts keep CRLF for Windows tooling if authored that way
+*.bat text eol=crlf
+*.ps1 text eol=crlf
