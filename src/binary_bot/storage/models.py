@@ -68,9 +68,9 @@ class MarketSnapshotRecord:
 class PerformanceRecord:
     id: str
     scope: str
-    period_start: datetime | None
-    period_end: datetime | None
     created_at: datetime
+    period_start: datetime | None = None
+    period_end: datetime | None = None
     pair: str | None = None
     strategy: str | None = None
     total: int = 0

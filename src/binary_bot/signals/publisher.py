@@ -165,6 +165,12 @@ class SignalPublisher:
                 entry_price=entry_price,
                 strength=candidate.strength,
                 published_at=signal_time,
+                triggered_strategy=candidate.triggered_strategy,
+                supporting_strategies=tuple(candidate.supporting_strategies),
+                publication_latency_ms=latency_ms,
+                expiry_time=expiry,
+                regime=regime,
+                explanation=candidate.explanation,
             )
         )
         log.info(

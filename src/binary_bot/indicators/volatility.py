@@ -78,6 +78,8 @@ def classify_regime(
     if atr_value is None or atr_ratio is None:
         return RegimeAssessment("unsuitable", atr_value, atr_ratio, bb_width, realized_vol, trend_strength, ("insufficient data",))
 
+    # Priority-ordered classification: unsuitable and abnormal are terminal and
+    # must never be overwritten by a milder label.
     regime = "ranging"
     if atr_ratio >= 1.5:
         regime = "abnormal"
@@ -89,20 +91,20 @@ def classify_regime(
         regime = "volatility_contraction"
         reasons.append(f"ATR {atr_ratio:.2f}x average (contraction)")
 
-    if trend_strength is not None:
+    if bb_width is not None:
+        if bb_width >= 0.02 and regime not in {"abnormal"}:
+            regime = "volatility_expansion"
+            reasons.append(f"BB width {bb_width:.4f} wide")
+        elif bb_width <= 0.004 and regime not in {"abnormal"}:
+            regime = "volatility_contraction"
+            reasons.append(f"BB width {bb_width:.4f} narrow")
+
+    if trend_strength is not None and regime in {"ranging", "volatility_expansion"}:
         if trend_strength >= 25.0:
             regime = "trending"
             reasons.append(f"ADX {trend_strength:.1f} (trend)")
         elif trend_strength < 20.0 and regime == "ranging":
             reasons.append(f"ADX {trend_strength:.1f} (range)")
-
-    if bb_width is not None:
-        if bb_width >= 0.02:
-            regime = "volatility_expansion"
-            reasons.append(f"BB width {bb_width:.4f} wide")
-        elif bb_width <= 0.004:
-            regime = "volatility_contraction"
-            reasons.append(f"BB width {bb_width:.4f} narrow")
 
     if spread_percent is not None and atr_value:
         spread_ratio = spread_percent / (atr_value + 1e-12)

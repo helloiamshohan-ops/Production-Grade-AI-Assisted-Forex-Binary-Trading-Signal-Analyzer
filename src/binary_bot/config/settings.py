@@ -207,25 +207,47 @@ def load_settings(path: Path | None = None, *, env_override: bool = True) -> App
         raise ConfigurationError(f"Invalid configuration in {config_path}", detail=str(exc)) from exc
 
 
+def _toml_value(value: Any) -> str | None:
+    """Render a single value as TOML; None means 'skip this key'."""
+    import json
+
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, str):
+        return json.dumps(value, ensure_ascii=False)
+    if isinstance(value, Path):
+        return json.dumps(str(value), ensure_ascii=False)
+    if isinstance(value, (int, float)):
+        return repr(value)
+    if isinstance(value, (list, tuple)):
+        items = [_toml_value(item) for item in value]
+        return "[" + ", ".join(item for item in items if item is not None) + "]"
+    return json.dumps(str(value), ensure_ascii=False)
+
+
+def _render_toml(data: dict[str, Any], prefix: str = "") -> list[str]:
+    lines: list[str] = []
+    tables: list[tuple[str, dict[str, Any]]] = []
+    for key, value in data.items():
+        if isinstance(value, dict):
+            tables.append((key, value))
+            continue
+        rendered = _toml_value(value)
+        if rendered is not None:
+            lines.append(f"{key} = {rendered}")
+    for key, value in tables:
+        path = f"{prefix}.{key}" if prefix else key
+        lines.append(f"[{path}]")
+        lines.extend(_render_toml(value, prefix=path))
+    return lines
+
+
 def save_settings(settings: AppSettings, path: Path | None = None) -> Path:
-    """Persist settings as TOML (best-effort; used by the Settings dialog)."""
+    """Persist settings as TOML (used by the Settings dialog and tests)."""
     config_path = path or get_default_config_path()
     config_path.parent.mkdir(parents=True, exist_ok=True)
     payload = settings.to_toml_dict()
-
-    def render(value: Any, indent: int = 0) -> str:
-        lines: list[str] = []
-        pad = "  " * indent
-        if isinstance(value, dict):
-            for key, item in value.items():
-                if isinstance(item, dict):
-                    lines.append(f"{pad}[{key}]")
-                    lines.append(render(item, indent))
-                elif isinstance(item, (list, tuple)):
-                    lines.append(f"{pad}{key} = [{', '.join(repr(v) for v in item)}]")
-                else:
-                    lines.append(f"{pad}{key} = {item!r}")
-        return "\n".join(lines)
-
-    config_path.write_text(render(payload) + "\n", encoding="utf-8")
+    config_path.write_text("\n".join(_render_toml(payload)) + "\n", encoding="utf-8")
     return config_path

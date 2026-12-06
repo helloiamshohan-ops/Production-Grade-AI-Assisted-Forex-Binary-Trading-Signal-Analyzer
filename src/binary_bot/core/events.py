@@ -57,6 +57,12 @@ class SignalPublished:
     entry_price: float | None
     strength: float | None
     published_at: datetime
+    triggered_strategy: str | None = None
+    supporting_strategies: tuple[str, ...] = ()
+    publication_latency_ms: float | None = None
+    expiry_time: datetime | None = None
+    regime: str | None = None
+    explanation: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

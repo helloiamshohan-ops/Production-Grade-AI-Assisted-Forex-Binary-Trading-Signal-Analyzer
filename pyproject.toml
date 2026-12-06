@@ -57,6 +57,7 @@ binary_bot = ["py.typed", "gui/theme/*.qss"]
 [tool.pytest.ini_options]
 minversion = "7.4"
 testpaths = ["tests"]
+pythonpath = ["src"]
 addopts = "-ra -q --strict-markers"
 markers = [
     "integration: requires external services or MT5 terminal",

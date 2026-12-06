@@ -182,4 +182,7 @@ class StrategyManager:
     def is_enabled(self, name: str) -> bool:
         if name in self._runtime_enabled:
             return self._runtime_enabled[name]
-        return self._settings.strategies.is_enabled(name)
+        if name in self._settings.strategies.enabled:
+            return bool(self._settings.strategies.enabled[name])
+        # Custom/test strategies not present in the config default to enabled.
+        return True
