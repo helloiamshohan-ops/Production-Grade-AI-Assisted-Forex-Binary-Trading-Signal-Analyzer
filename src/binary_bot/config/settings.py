@@ -76,7 +76,14 @@ class SignalSettings(BaseModel):
     min_strength: float = Field(default=defaults.MIN_STRENGTH, ge=0.0, le=1.0)
     min_data_quality: float = Field(default=0.80, ge=0.0, le=1.0)
     consensus_min_agreement: int = Field(default=defaults.CONSENSUS_MIN_AGREEMENT, ge=1)
+    consensus_min_weight: float = Field(default=defaults.CONSENSUS_MIN_WEIGHT, ge=0.0, le=1.0)
     consensus_min_ratio: float = Field(default=defaults.CONSENSUS_MIN_RATIO, ge=0.0, le=1.0)
+    single_strategy_min_strength: float = Field(
+        default=defaults.SINGLE_STRATEGY_MIN_STRENGTH, ge=0.0, le=1.0
+    )
+    single_strategy_min_confidence: float = Field(
+        default=defaults.SINGLE_STRATEGY_MIN_CONFIDENCE, ge=0.0, le=1.0
+    )
     conflict_suppress_ratio: float = Field(default=defaults.CONFLICT_SUPPRESS_RATIO, ge=0.0, le=1.0)
     cooldown_seconds: int = Field(default=defaults.SIGNAL_COOLDOWN_SECONDS, ge=0)
     max_publication_latency_seconds: float = Field(default=defaults.MAX_PUBLICATION_LATENCY, gt=0)
