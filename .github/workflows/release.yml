@@ -30,14 +30,16 @@ jobs:
         shell: bash
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "VERSION=${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
+            VERSION="${{ github.event.inputs.version }}"
           else
-            echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+            VERSION="${GITHUB_REF_NAME#v}"
           fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
       - name: Update version metadata
         shell: bash
         run: |
-          sed -i "s/__version__ = \".*\"/__version__ = \"${{ steps.version.outputs.VERSION }}\"/" src/binary_bot/__init__.py
+          sed -i "s/__version__ = \".*\"/__version__ = \"${VERSION}\"/" src/binary_bot/__init__.py
       - name: Run tests
         run: pytest -q
       - name: Build executable
@@ -47,13 +49,13 @@ jobs:
       - name: Create portable archive
         shell: pwsh
         run: |
-          Compress-Archive -Path dist/BinaryBot.exe -DestinationPath dist/BinaryBot-${{ steps.version.outputs.VERSION }}-win64.zip
+          Compress-Archive -Path dist/BinaryBot.exe -DestinationPath dist/BinaryBot-$env:VERSION-win64.zip
       - name: Generate SBOM / provenance
         shell: bash
         run: |
           pip install pip-licenses || true
           {
-            echo "version: ${{ steps.version.outputs.VERSION }}";
+            echo "version: $VERSION";
             echo "commit: ${{ github.sha }}";
             echo "built_at: $(date -u +%Y-%m-%dT%H:%M:%SZ)";
             echo "runner: ${{ runner.os }}";
@@ -61,18 +63,20 @@ jobs:
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: release-${{ steps.version.outputs.VERSION }}
+          name: release-${{ env.VERSION }}
           path: dist/
 
   publish:
     name: Publish GitHub release
     needs: build
     runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: release-${{ needs.build.outputs.version }}
+          name: release-${{ env.VERSION }}
           path: dist
       - name: Create release
         uses: softprops/action-gh-release@v2
