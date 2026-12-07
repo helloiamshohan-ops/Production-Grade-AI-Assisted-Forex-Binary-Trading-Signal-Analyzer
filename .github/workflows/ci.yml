@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  checks: write
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -85,7 +86,27 @@ jobs:
       - name: Strategy and research tests
         run: pytest tests/strategies tests/research -q
       - name: "Integration: application lifecycle"
-        run: pytest tests/integration/test_application.py -q
+        id: app_tests
+        shell: bash
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          pytest tests/integration/test_application.py -q --tb=short 2>&1 | tee app_test.log
+      - name: Report application test output
+        if: always() && steps.app_tests.outcome == 'failure'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -X POST "repos/${{ github.repository }}/check-runs" \
+            -f name="Windows application test output" \
+            -f head_sha="${{ github.sha }}" \
+            -f status="completed" \
+            -f conclusion="failure" \
+            -F output.text=@app_test.log || true
+      - name: Enforce application test result
+        if: always() && steps.app_tests.outcome == 'failure'
+        run: exit 1
       - name: "Integration: market feed"
         run: pytest tests/integration/test_market_feed.py -q
       - name: "Integration: signal pipeline"
