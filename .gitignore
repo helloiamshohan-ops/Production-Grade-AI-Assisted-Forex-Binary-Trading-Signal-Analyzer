@@ -30,20 +30,22 @@ htmlcov/
 *.manifest
 *.spec.bak
 
-# Application runtime data (never commit user data / logs / database)
-data/
+# Application runtime data (never commit user data / logs / database).
+# NOTE: these are anchored to the repository root so that source packages
+# such as src/binary_bot/data/ are never ignored.
+/data/
 *.db
 *.db-journal
 *.db-wal
 *.db-shm
 *.sqlite
 *.sqlite3
-logs/
+/logs/
 *.log
-diagnostics/
-backups/
-config/user_config.toml
-config/local_config.toml
+/diagnostics/
+/backups/
+/config/user_config.toml
+/config/local_config.toml
 
 # Secrets
 .env
