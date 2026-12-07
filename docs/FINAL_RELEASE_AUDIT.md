@@ -627,7 +627,7 @@ landed since, still on PR #1, all CI-gated:
 * Validator-rejected candidates are recorded as `REJECTED` in the beta log
   (previously `SUPPRESSED`), via a `SignalSuppressed.kind` discriminator;
   `SUPPRESSED` now means passed-but-not-published.
-* New runbook and gate documents: `docs/WINDOWS_BETA_VALIDATION.md` (the live
+* New final PR review document (`docs/FINAL_PR_REVIEW.md`); runbook and gate documents: `docs/WINDOWS_BETA_VALIDATION.md` (the live
   checklist operationalised on Windows), `docs/BETA_EXIT_CRITERIA.md` (the
   four-track, human-sign-off exit gate), plus a beta stability test module
   (`tests/integration/test_beta_stability.py`, 12 tests: five-pair long run,
@@ -635,7 +635,7 @@ landed since, still on PR #1, all CI-gated:
   backup/restore round-trip, corruption refusal, reconnect recovery, graceful
   shutdown with pending outcomes).
 * Gates at the beta tip: `ruff` clean; `mypy src` clean (94 files);
-  full `pytest` **182 passed, 2 skipped** (GUI skip: no Qt/libGL; MT5
+  full `pytest` **183 passed, 2 skipped** (GUI skip: no Qt/libGL; MT5
   lifecycle skip: Windows-only).
 
 None of this changes the live-market status: the §10 limitations still apply.

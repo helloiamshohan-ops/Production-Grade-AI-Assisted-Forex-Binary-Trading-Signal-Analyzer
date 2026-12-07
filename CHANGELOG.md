@@ -39,6 +39,9 @@ All notable changes to this project are documented here. The format follows
   Recommendation: **ready for controlled beta**, not a production release.
 
 ### Added — controlled beta
+- **Final PR review** (`docs/FINAL_PR_REVIEW.md`): verification matrix for the
+  audit fixes, workflow-functionality preservation analysis, Actions
+  permissions audit, and the residual-risk register for the controlled beta.
 - **Controlled-beta event log** (schema v2: `signal_events`,
   `strategy_evaluation_events`): every eligible candidate, every rejection and
   suppression with reason, per-strategy evaluations, regime, data quality,

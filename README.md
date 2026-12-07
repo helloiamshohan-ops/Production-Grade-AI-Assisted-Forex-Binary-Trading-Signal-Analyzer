@@ -154,7 +154,7 @@ Verified on every push:
 
 - `ruff check src tests scripts` — clean.
 - `mypy src` — clean (94 source files).
-- `pytest` — **182 passed, 2 skipped**. The GUI test module skips where Qt /
+- `pytest` — **183 passed, 2 skipped**. The GUI test module skips where Qt /
   `libGL` is unavailable, and the MT5 lifecycle test skips where no terminal is
   installed. Both run on the Windows CI runner.
 - CI — lint/type-check, Ubuntu tests with coverage, Windows tests (unit,
@@ -172,6 +172,9 @@ on the build host) and a code-signed release. See
 first-observable-price expiry settlement, live outcome resolution, backtest/live
 history alignment, exponential-backoff reconnection, and Market Watch symbol
 subscription — and recommends **controlled beta**, not a production release.
+The final PR review ([docs/FINAL_PR_REVIEW.md](docs/FINAL_PR_REVIEW.md)) verified
+fix integration, workflow preservation and Actions permissions; it does not
+authorise a merge or a release by itself.
 
 **Controlled beta:** [docs/WINDOWS_BETA_VALIDATION.md](docs/WINDOWS_BETA_VALIDATION.md)
 is the live-terminal validation runbook; [docs/BETA_EXIT_CRITERIA.md](docs/BETA_EXIT_CRITERIA.md)
@@ -192,6 +195,7 @@ intervals — never pooled, never extrapolated.
 - [Troubleshooting](docs/TROUBLESHOOTING.md)
 - [Release process](docs/RELEASE_PROCESS.md)
 - [Final release audit](docs/FINAL_RELEASE_AUDIT.md)
+- [Final PR review](docs/FINAL_PR_REVIEW.md)
 - [Windows beta validation](docs/WINDOWS_BETA_VALIDATION.md)
 - [Beta exit criteria](docs/BETA_EXIT_CRITERIA.md)
 - [Security](SECURITY.md)
