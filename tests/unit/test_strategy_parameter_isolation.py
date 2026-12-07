@@ -10,16 +10,14 @@ from binary_bot.strategies.strategy_manager import StrategyManager
 
 
 class _ParameterProbeStrategy(Strategy):
+    name = "probe"
+    hypothesis = "test parameter isolation"
     min_candles = 0
     suitable_regimes = ("trending",)
 
     def __init__(self, name: str, observed: dict[str, dict]) -> None:
         self.name = name
         self._observed = observed
-
-    @property
-    def hypothesis(self) -> str:
-        return "test parameter isolation"
 
     def evaluate(self, context: StrategyContext):
         self._observed[self.name] = dict(context.params)
