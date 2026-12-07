@@ -72,7 +72,7 @@ def test_strategy_page_shows_each_symbol_strategy_pair_independently(settings) -
     assert page._table.item(5, 6).text() == "PASS"
     assert page._table.item(5, 4).text() == "CALL"
 
-    page._table.selectRow(5)
+    page._table.setCurrentCell(5, 0)
     app_qt.processEvents()
     assert "GBPUSD" in page._details.text()
     assert "GBPUSD bullish structure confirmed" in page._details.text()
