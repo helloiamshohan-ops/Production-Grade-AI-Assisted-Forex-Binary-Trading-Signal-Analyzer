@@ -34,6 +34,7 @@ from binary_bot.data.mt5_discovery import (
     launch_terminal,
 )
 from binary_bot.data.types import Candle, ConnectionState, DataSourceStatus, SymbolInfo, Tick
+from binary_bot.utils.dst_history import assign_utc_times
 from binary_bot.utils.logging import get_logger
 from binary_bot.utils.time_utils import as_utc, utc_now
 
@@ -166,12 +167,20 @@ class MT5Connector(MarketDataSource):
         auto_start: bool = False,
         auto_start_approved: bool = False,
         server_utc_offset_hours: float | None = None,
+        broker_dst_rule: str | None = None,
     ) -> None:
         self._terminal_path_override = terminal_path
         self._timeout = timeout
         self._auto_start = auto_start
         self._auto_start_approved = auto_start_approved
         self._configured_offset = server_utc_offset_hours
+        rule = (broker_dst_rule or "").strip().lower()
+        self._broker_dst_rule = rule if rule in {"eu", "us"} else None
+        if rule and self._broker_dst_rule is None:
+            log.warning(
+                "Unknown mt5.broker_dst_rule %r ignored (expected 'eu' or 'us')",
+                broker_dst_rule,
+            )
         self._mt5: Any = None
         self._path: str | None = None
         self._server_offset_hours: float = 0.0
@@ -415,8 +424,11 @@ class MT5Connector(MarketDataSource):
         names = _row_names(raw, ("time", "time_msc", "bid", "ask", "last", "volume"))
         row_epochs = [_row_epoch(row, names) for row in raw]
         self._note_epoch_rows(row_epochs, now)
-        for row, epoch_s in zip(raw, row_epochs, strict=True):
-            server_time = self._convert_epoch(epoch_s)
+        assigned_times = self._assign_times(row_epochs, resource=f"ticks[{symbol}]")
+        lo, hi = as_utc(start), as_utc(end)
+        for row, server_time in zip(raw, assigned_times, strict=True):
+            if server_time < lo or server_time > hi:
+                continue  # expanded pre-detection query bounds: keep only the request
             bid = float(_row_get(row, names, "bid", 0.0))
             ask = float(_row_get(row, names, "ask", 0.0))
             spread = ask - bid
@@ -459,13 +471,23 @@ class MT5Connector(MarketDataSource):
         except Exception:  # noqa: BLE001
             log.exception("copy_rates_range(%s) failed", symbol)
             return []
-        return self._rates_to_candles(symbol, raw, point=self._symbol_point(symbol))
+        return self._rates_to_candles(
+            symbol, raw, point=self._symbol_point(symbol), start=start, end=end
+        )
 
     def _symbol_point(self, symbol: str) -> float:
         info = self._symbol_info(symbol)
         return float(info.point) if info is not None else 1e-5
 
-    def _rates_to_candles(self, symbol: str, raw: Any, *, point: float = 1e-5) -> list[Candle]:
+    def _rates_to_candles(
+        self,
+        symbol: str,
+        raw: Any,
+        *,
+        point: float = 1e-5,
+        start: datetime | None = None,
+        end: datetime | None = None,
+    ) -> list[Candle]:
         if raw is None:
             return []
         names = _row_names(raw, ("time", "open", "high", "low", "close", "tick_volume", "spread", "real_volume"))
@@ -473,9 +495,13 @@ class MT5Connector(MarketDataSource):
         row_epochs = [_row_epoch(row, names) for row in raw]
         if row_epochs:
             self._note_epoch_rows(row_epochs, now)
+        assigned_times = self._assign_times(row_epochs, resource=f"candles[{symbol}]")
+        lo = as_utc(start) if start is not None else None
+        hi = as_utc(end) if end is not None else None
         candles: list[Candle] = []
-        for row, epoch_s in zip(raw, row_epochs, strict=True):
-            open_time = self._convert_epoch(epoch_s)
+        for row, open_time in zip(raw, assigned_times, strict=True):
+            if (lo is not None and open_time < lo) or (hi is not None and open_time > hi):
+                continue  # expanded pre-detection query bounds: keep only the request
             spread_points = float(_row_get(row, names, "spread", 0.0) or 0.0)
             candles.append(
                 Candle(
@@ -589,7 +615,22 @@ class MT5Connector(MarketDataSource):
             aligned = self._aligned_offset_seconds(delta)
             if aligned is not None:
                 refreshed = aligned / 3600.0
-                if abs(refreshed - self._server_offset_hours) >= 0.25:
+                jump = abs(refreshed - self._server_offset_hours)
+                if jump > 1.0 + 1e-9:
+                    # EU/US DST moves a broker clock by exactly 1 h. A larger
+                    # step is a re-based broker clock or corrupt ticks — the
+                    # future-timestamp validation must not be silently
+                    # re-anchored onto an arbitrary new offset.
+                    log.warning(
+                        "MT5 broker clock re-detected %+.2fh -> %+.2fh (jump "
+                        "%.2fh > 1 h, not a DST transition); keeping the "
+                        "previous offset. If the broker really moved its clock, "
+                        "pin mt5.server_utc_offset_hours.",
+                        self._server_offset_hours,
+                        refreshed,
+                        jump,
+                    )
+                elif jump >= 0.25:
                     log.warning(
                         "MT5 broker clock offset re-detected %+.2fh -> %+.2fh "
                         "(DST or detection drift)",
@@ -663,11 +704,57 @@ class MT5Connector(MarketDataSource):
             float(epoch_seconds) - self._server_offset_hours * 3600.0, tz=UTC
         )
 
-    def _as_mt5_query_time(self, dt: datetime) -> datetime:
-        """Convert aware UTC back to the broker clock domain for MT5 queries."""
-        return datetime.fromtimestamp(
-            as_utc(dt).timestamp() + self._server_offset_hours * 3600.0, tz=UTC
+    def _assign_times(self, epochs: list[float], *, resource: str) -> list[datetime]:
+        """Assign per-row UTC times over a whole batch.
+
+        Applies the wall-clock segment repair for broker DST transitions
+        (see :mod:`binary_bot.utils.dst_history`); the live single-tick path
+        keeps using ``_convert_epoch``. Offset changes made during a batch's
+        detection therefore never reinterpret already-converted rows.
+        """
+        assigned, seam_seen, rule_applied = assign_utc_times(
+            epochs, self._server_offset_hours, rule=self._broker_dst_rule,
+            now=utc_now(),
         )
+        if seam_seen:
+            if rule_applied:
+                log.info(
+                    "MT5 history for %s spans a broker DST fall-back seam; "
+                    "per-segment offsets applied (rule=%s)",
+                    resource,
+                    self._broker_dst_rule,
+                )
+            else:
+                log.warning(
+                    "MT5 history for %s spans a broker DST fall-back seam and "
+                    "mt5.broker_dst_rule is not set; pre-transition candles are "
+                    "stamped with the current offset (±1 h across the seam). "
+                    "Set mt5.broker_dst_rule ('eu' or 'us') for exact conversion.",
+                    resource,
+                )
+        return assigned
+
+    def _query_shift_hours(self) -> float:
+        """Shift (hours) from UTC into the broker clock domain for queries.
+
+        Known clock mode (configured pin or detected server clock): the
+        current offset, exact. Undetected: the maximum plausible broker
+        offset as a lookahead, so a broker whose clock is ahead still
+        returns its forming bar — this is what lets rates-based detection
+        fire at warm-up instead of silently missing the newest rows.
+        """
+        if self._configured_offset is not None or self._time_mode == SERVER_CLOCK_MODE:
+            return float(self._server_offset_hours)
+        return _MAX_OFFSET_HOURS
+
+    def _as_mt5_query_time(self, dt: datetime) -> int:
+        """Epoch seconds (UTC domain of the broker) for MT5 time queries.
+
+        The Python binding accepts either a datetime or seconds since
+        1970-01-01; an integer removes all doubt about which timezone a
+        naive/aware datetime would be read in.
+        """
+        return int(round(as_utc(dt).timestamp() + self._query_shift_hours() * 3600.0))
 
     def request_offset_refresh(self) -> None:
         """Ask the connector to re-anchor its clock mode on the next call."""

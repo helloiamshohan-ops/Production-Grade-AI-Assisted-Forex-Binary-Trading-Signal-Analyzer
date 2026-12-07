@@ -302,6 +302,7 @@ class Application:
             auto_start=self.settings.mt5.auto_start,
             auto_start_approved=self.settings.mt5.auto_start_approved,
             server_utc_offset_hours=self.settings.mt5.server_utc_offset_hours,
+            broker_dst_rule=self.settings.mt5.broker_dst_rule or None,
         )
 
     def _prepare_symbols(self) -> None:

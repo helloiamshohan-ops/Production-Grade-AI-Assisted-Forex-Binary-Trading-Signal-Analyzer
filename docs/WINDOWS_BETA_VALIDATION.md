@@ -293,6 +293,94 @@ only; `age_ms`/`future_diff_ms` are signed millisecond deltas vs `now_utc`;
 the MT5 page. These one-line diagnostics are the evidence for whether the fix
 holds on your machine — unit tests alone cannot establish it.
 
+### 6.2 Historical candles and broker DST (audit additions for the fix build)
+
+The official MetaQuotes Python documentation states that terminal time data
+are UTC; observed broker behavior (and our own diagnostics) show the broker
+*server wall clock* carried inside Unix-shaped epoch fields. Binary Bot
+therefore does not trust either claim — it detects the offset empirically per
+terminal and converts per row. Historical candles spanning a broker DST
+transition are assigned per-segment offsets; the ambiguous autumn hour is
+resolved from raw epochs, and the skipped spring hour (a Sunday with no
+candles) is only corrected with a configured calendar rule. Nothing is ever
+dropped, invented, or reordered.
+
+**Requirements for the tester (mandatory):**
+
+1. **Windows automatic time sync must stay ON** (Settings → Time & language
+   → Date & time → "Set time automatically" = On). A PC clock running behind
+   UTC by a broker-plausible whole or quarter hour cannot be told apart from
+   a broker server clock using MT5 data alone. If that happens, native-UTC
+   data is re-tagged as broker-server time; trade ordering and strategy
+   logic are unaffected, but wall-clock session features and every local
+   display shift by the same skew. After launch, confirm the
+   `Detected MT5 broker server clock (+X.XX h)` startup line matches your
+   broker's known offset (ask your broker; most European brokers run +2/+3).
+   If it does not match, your PC clock or the broker's published offset is
+   the culprit — pin `server_utc_offset_hours` and investigate.
+2. **For exact historical candles across a broker DST transition**, set the
+   calendar rule under `[mt5]` in `%LOCALAPPDATA%\BinaryBot\config\config.toml`:
+   ```toml
+   broker_dst_rule = "eu"   # EU: last Sun Mar 2026-03-29 → last Sun Oct 2026-10-25
+   # broker_dst_rule = "us" # US: 2nd Sun Mar → 1st Sun Nov (needed only with a pinned negative offset)
+   ```
+   EU brokers: `"eu"`. Without a rule, warm-up candles from before the last
+   broker DST transition may be stamped ±1 h (live ticks and their validation
+   are unaffected; candle order is preserved). With the rule, winter/summer
+   segments are converted exactly and the duplicated fall-back hour is
+   resolved from the raw epoch step-back.
+3. **Broker DST transition days.** The broker moves its clock exactly 1 h.
+   At the **spring** transition you may see **one rejected tick per symbol**
+   (`reason=future timestamp`) before the re-anchor adopts the new offset —
+   this is the anti-future protection working, not a defect, and it
+   self-recovers on the next poll. At the **autumn** transition ticks look
+   up to 1 h stale until the periodic re-check (≤300 s) adopts the new
+   offset, then freshness recovers. Do not disable future-timestamp
+   validation, do not enlarge its tolerance, and do not delete the logs —
+   attach them to the issue instead.
+4. **`keeping the previous offset` in the log** means the connector measured
+   the broker clock 2 h or more (quarter/half/hour aligned or not) away from
+   the active offset. A DST move is exactly 1 h, so anything larger is
+   refused loudly rather than applied silently. If the broker genuinely
+   re-based its server clock, set `server_utc_offset_hours` to the new value;
+   do not assume corruption without checking the broker's announcement.
+5. **Closed-market launch.** With no live tick there is no evidence of the
+   broker clock. The connector stays in `native-utc` until the first live
+   tick, or until warm-up sees forming bars (the queried bound now looks
+   ahead, so a broker ahead of UTC is still detected from candles). If the
+   market is closed, candle timestamps in that window may be off by the
+   broker offset and stored candles are **not** retroactively re-stamped
+   (by design — stored history is never rewritten silently). Pin
+   `server_utc_offset_hours` before launch if you need exactness then.
+6. **The detected offset must agree across all five pairs.** One terminal,
+   one broker clock. If one pair detects a different offset than the others,
+   the symbol's history is corrupt — capture the logs and attach them.
+7. **Ticks emitted earlier are never re-stamped** when the offset later
+   changes. Detected offsets apply only to subsequently received data.
+8. After the fix build runs once, capture: the full startup sequence, the
+   first 20 `tick_diag` lines per pair, any `re-detected` / `keeping the
+   previous offset` warnings, and one History page screenshot showing local
+   wall-clock times. Unit/integration tests cannot establish any of this on
+   your machine.
+
+**When automatic detection is reliable — and when it is not (summary):**
+
+| Situation | Detection outcome | Action required |
+|---|---|---|
+| European/Asian broker, clock ahead of UTC (≥ +0:15), market open | Detected on first tick (or from warm-up forming bars) | None |
+| European broker on pure UTC winter time (GMT, offset +0.00) | Indistinguishable from native UTC — correct anyway | None |
+| Launch while market closed (no ticks at all) | Cannot detect; stays `native-utc`; forming-bar lookahead applies only once a bar exists | Pin `server_utc_offset_hours` if exactness is needed immediately |
+| US-based broker, clock behind UTC (e.g. −5.00) | Undetectable from ticks by design (indistinguishable from stale) | Pin `server_utc_offset_hours = -5.0` — mandatory |
+| PC clock behind UTC by 15/30/45/60 min/+ whole hours | Aligned skews are indistinguishable from a broker offset (quarter-hour test cannot reject them); trade logic unaffected, wall-clock displays shifted | Keep Windows time sync ON; pin offset if PC clock is compromised |
+| Broker moves clock exactly ±1 h at DST | Re-anchored automatically (1 h clamp); spring may reject 1 tick first | None |
+| Broker re-bases its clock by ≥ 2 h (never a DST move) | Refused loudly (`keeping the previous offset`) | Pin `server_utc_offset_hours` if the re-base is real |
+| Multi-season history fidelity (pre-transition candles ±1 h) | Spring seam undetectable from candle data without a calendar | Set `broker_dst_rule = "eu"` / `"us"` |
+| Custom/exotic offset not a multiple of 15 minutes | Legitimately rejected as "not a broker offset"; kept `native-utc` + warning | Report to broker; pin offset explicitly |
+
+Explicitly pinning `server_utc_offset_hours` bypasses detection entirely and
+is always honoured (config wins). Auto-detection exists for convenience, not
+as a guarantee; when in doubt, pin.
+
 ---
 
 ## 7. M1 candle synchronisation and publication latency
@@ -560,6 +648,11 @@ All of the following must hold for a run to be marked **PASS**:
 3. Live ticks fresher than 10 s during liquid hours on all five pairs.
 4. At least three observed M1 boundaries with no signal timestamped before its
    boundary, and latencies within the 8 s budget (or correctly flagged `late`).
+4b. Windows automatic time sync is ON; the startup `Detected MT5 broker server
+   clock` offset matches the broker's known offset (or `server_utc_offset_hours`
+   is pinned); `broker_dst_rule` is set when historical fidelity across a
+   broker DST transition matters; no `keeping the previous offset` warnings
+   remain unexplained.
 5. Disconnect detected and automatic recovery with re-subscription — no app
    restart required.
 6. Restart persistence of history/performance; backup works.

@@ -67,6 +67,18 @@ server_utc_offset_hours = 2.0   # e.g. +2.0 / +3.0 forex Europe, -5.0 US (EST)
 
 Restart the app and verify the `tick_diag` lines show `result=accepted`.
 
+If your **warm-up history spans the broker's DST transition** and candles
+before it look one hour off, set the broker's calendar rule (live ticks are
+not affected):
+
+```toml
+[mt5]
+broker_dst_rule = "eu"   # or "us"; replaces \u00b1 1 h across the seam
+```
+
+Without the rule the connector never guesses — it logs a seam warning and
+leaves the pre-transition rows at the current offset (documented limitation).
+
 ## Synthetic mode
 
 `--synthetic` is development-only. Every record is tagged `synthetic` and the

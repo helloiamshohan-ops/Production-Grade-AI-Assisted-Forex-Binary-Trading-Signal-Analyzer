@@ -261,9 +261,10 @@ def test_copy_ticks_range_bounds_are_shifted_in_server_mode(monkeypatch):
     end = FIXED_NOW
     connector.get_ticks_range("EURUSD", start, end)
     lo, hi = captured["bounds"]
-    # Bounds are expressed in the broker clock domain MT5 compares against.
-    assert abs((lo - (start + timedelta(hours=2))).total_seconds()) < 1.0
-    assert abs((hi - (end + timedelta(hours=2))).total_seconds()) < 1.0
+    # Bounds are epoch seconds in the broker clock domain MT5 compares against.
+    assert isinstance(lo, int) and isinstance(hi, int)
+    assert abs(lo - (start.timestamp() + 2 * 3600)) < 1.0
+    assert abs(hi - (end.timestamp() + 2 * 3600)) < 1.0
 
 
 def test_future_candle_epoch_flips_detection_on_warmup(monkeypatch):

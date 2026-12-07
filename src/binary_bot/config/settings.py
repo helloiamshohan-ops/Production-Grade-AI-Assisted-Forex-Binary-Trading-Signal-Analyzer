@@ -38,6 +38,12 @@ class MT5Settings(BaseModel):
         default=None,
         description="Override the broker server's UTC offset (hours) if auto-detection is wrong.",
     )
+    broker_dst_rule: str = Field(
+        default="",
+        description="Broker DST rule for exact historical (multi-season) timestamp "
+        "conversion: 'eu' (last Sun Mar → last Sun Oct), 'us' (2nd Sun Mar → 1st "
+        "Sun Nov), or '' (disabled). Live ticks are unaffected.",
+    )
     tick_diagnostics: bool = Field(
         default=True,
         description="Log a per-tick diagnostic line (raw epoch, interpreted UTC, age, "
