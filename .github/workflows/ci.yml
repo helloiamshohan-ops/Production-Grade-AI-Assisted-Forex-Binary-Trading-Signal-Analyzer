@@ -85,33 +85,28 @@ jobs:
         run: pytest tests/unit -q
       - name: Strategy and research tests
         run: pytest tests/strategies tests/research -q
-      - name: "Integration: application lifecycle"
-        id: app_tests
+      - name: Integration tests
+        id: integration
         shell: bash
         continue-on-error: true
         run: |
           set -o pipefail
-          pytest tests/integration/test_application.py -q --tb=short 2>&1 | tee app_test.log
-      - name: Report application test output
-        if: always() && steps.app_tests.outcome == 'failure'
+          pytest tests/integration -q --tb=short 2>&1 | tee integration.log
+      - name: Report integration output
+        if: always() && steps.integration.outcome == 'failure'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh api -X POST "repos/${{ github.repository }}/check-runs" \
-            -f name="Windows application test output" \
+            -f name="Windows integration test output" \
             -f head_sha="${{ github.sha }}" \
             -f status="completed" \
             -f conclusion="failure" \
-            -F output.text=@app_test.log || true
-      - name: Enforce application test result
-        if: always() && steps.app_tests.outcome == 'failure'
+            -f output.title="Windows integration tests" \
+            -f output.text="$(tail -c 60000 integration.log)" || true
+      - name: Enforce integration result
+        if: always() && steps.integration.outcome == 'failure'
         run: exit 1
-      - name: "Integration: market feed"
-        run: pytest tests/integration/test_market_feed.py -q
-      - name: "Integration: signal pipeline"
-        run: pytest tests/integration/test_signal_pipeline.py -q
-      - name: "Integration: edge cases"
-        run: pytest tests/integration/test_edge_cases.py -q
       - name: GUI tests
         run: pytest tests/gui -q
