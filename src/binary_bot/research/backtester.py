@@ -100,8 +100,10 @@ class Backtester:
     ) -> BacktestResult:
         """Backtest one symbol.
 
-        ``ticks`` enables the preferred tick-based expiry settlement. Without
-        ticks the OHLC approximation is used (``next_open`` by default).
+        ``ticks`` enables tick-based expiry settlement and cutoff-visible
+        spread/data-quality checks using only ticks for this symbol. Without
+        ticks, the OHLC settlement approximation and a candle-count quality
+        proxy are used; that mode is not an exact live-feed parity test.
         ``include_pre_boundary_candle`` controls whether the candle that closes
         exactly at the entry boundary is part of the decision history; the live
         engine normally cannot see it, so the default is ``False``.
