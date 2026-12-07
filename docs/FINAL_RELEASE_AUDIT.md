@@ -3,9 +3,9 @@
 **Audit date:** 2026-12-06
 **Audited revision:** branch `arena/7ba5e8b9-production-grade-ai-assisted-f`, tip `f2dcbda`
 (23 commits ahead of `origin/main` = `abdc816`), PR #1 (open, mergeable).
-**Correction commits:** `d762856` (audit fixes + tests + docs), `31730a3` /
-`3afdecc` (temporary packaging-trigger validation and its revert), `3389f02`
-(evidence update). Final tip `3389f02`.
+**Correction commits:** `d762856` carries all code, test and documentation
+fixes. Later commits (`31730a3`, `3afdecc`, `3389f02`, `1dab731`) are validation
+triggering and evidence updates only — **no code changed after `d762856`**.
 **Scope:** independent re-verification before merge/release. Green CI was **not**
 treated as evidence of correctness.
 **Method:** full source read of every `src/` module, the test suite, the scripts,
