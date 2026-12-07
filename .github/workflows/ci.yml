@@ -73,7 +73,13 @@ jobs:
         run: pytest tests/unit -q
       - name: Strategy and research tests
         run: pytest tests/strategies tests/research -q
-      - name: Integration tests
-        run: pytest tests/integration -q
+      - name: Integration: application lifecycle
+        run: pytest tests/integration/test_application.py -q
+      - name: Integration: market feed
+        run: pytest tests/integration/test_market_feed.py -q
+      - name: Integration: signal pipeline
+        run: pytest tests/integration/test_signal_pipeline.py -q
+      - name: Integration: edge cases
+        run: pytest tests/integration/test_edge_cases.py -q
       - name: GUI tests
         run: pytest tests/gui -q
