@@ -73,14 +73,16 @@ The connector supplies an aware UTC `now` to the history converter. The old impl
 **Severity:** HIGH (backtest/live parity)  
 **Location:** `src/binary_bot/research/backtester.py`
 
-The backtester accepted a tick history for expiry settlement but passed an empty tick list into every StrategyContext and called `regime_from_candles()` without the last observable spread. The live StrategyManager uses the most recent tick's spread when classifying each pair. As a result, historical evaluations could omit the live spread/ATR rejection gate and report candidate/outcome behavior from a different decision path.
+The backtester accepted a tick history for expiry settlement but passed an empty tick list into every StrategyContext and called `regime_from_candles()` without the last observable spread. It also assigned a fixed 0.95/0.7 data-quality proxy even when historical ticks were supplied. The live StrategyManager uses the latest tick's spread and the feed's point-in-time quality assessment. As a result, tick-backed historical evaluations could omit live spread/ATR and data-quality gates and report candidate/outcome behavior from a different decision path.
 
 **Correction on this branch:**
-- Sort the supplied ticks once, then use `bisect_right` at each decision cutoff to obtain only ticks observable at that cutoff.
+- Filter supplied ticks to the requested symbol, sort once, then use `bisect_right` at each decision cutoff to obtain only ticks observable at that cutoff.
 - Pass the latest visible spread to the regime classifier and the latest 2,000 visible ticks to StrategyContext.
+- When ticks are supplied, calculate `DataQuality` at the historical cutoff using the same tick age, candle age, and minimum-history rules as the live feed; pass its score to candidate validation.
 - Future ticks remain available to expiry settlement only; they cannot leak into the signal decision.
+- When no ticks are supplied, the backtester keeps its candle-count quality proxy and OHLC expiry approximation. That research mode is explicitly documented as **not** exact live-feed parity.
 
-**Test added:** supplies one tick exactly at the cutoff and another 30 seconds later; verifies that the earlier tick and its spread are used, and the future tick is excluded.
+**Test added:** supplies one tick exactly at the cutoff, another 30 seconds later, and a same-time tick for a different symbol; verifies that only the requested symbol's cutoff-visible tick and spread are used, the later/foreign ticks are excluded, and the same minimum-history quality penalty is applied.
 
 ## Strategy abstention and regime calibration
 
