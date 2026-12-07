@@ -99,6 +99,14 @@ def test_backtest_uses_only_ticks_visible_at_cutoff_for_spread_gate(
         spread=0.0010,
         source="test",
     )
+    invalid_tick = Tick(
+        symbol="EURUSD",
+        time=cutoff,
+        bid=0.0,
+        ask=1.1004,
+        spread=1.1004,
+        source="test",
+    )
 
     class CaptureManager:
         def __init__(self):
@@ -119,7 +127,7 @@ def test_backtest_uses_only_ticks_visible_at_cutoff_for_spread_gate(
     result = Backtester(settings, manager).run_symbol(
         "EURUSD",
         candles,
-        ticks=[future_tick, foreign_pair_tick, visible_tick],
+        ticks=[future_tick, foreign_pair_tick, invalid_tick, visible_tick],
     )
 
     assert result.evaluated_candles > 0
