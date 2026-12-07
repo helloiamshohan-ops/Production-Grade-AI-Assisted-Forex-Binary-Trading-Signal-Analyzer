@@ -66,14 +66,13 @@ performance work.
 **Evidence:** `tests/integration/test_application.py`, `test_edge_cases.py`;
 Windows CI integration step.
 
-## Phase 9 — Windows Packaging ⚠️
+## Phase 9 — Windows Packaging ✅
 PyInstaller spec, Windows build script, EXE validation, install docs.
 **Evidence:** `binary_bot.spec`, `scripts/build_windows.py`,
-`scripts/validate_release.py`, `tests/unit/test_validate_release.py`,
-`.github/workflows/tests.yml` (packaging smoke).
-**Limitation:** the build was not executed on this host (Linux; PyInstaller
-needs a Linux `libpython` shared library). It runs on the Windows runner once
-the workflow is dispatched from the default branch.
+`scripts/validate_release.py`, `tests/unit/test_validate_release.py`, and the
+`Packaging smoke (Windows)` job in `.github/workflows/tests.yml`, which builds
+`dist/BinaryBot.exe` with PyInstaller on `windows-latest`, validates it as a
+64-bit PE, and uploads the artifact. **Validated on the Windows runner.**
 
 ## Phase 10 — GitHub Release ⚠️
 Versioning, changelog, release automation, release notes, artifacts, provenance.

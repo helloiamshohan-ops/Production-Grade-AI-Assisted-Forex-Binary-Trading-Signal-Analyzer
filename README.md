@@ -157,7 +157,8 @@ Verified on every push:
   `libGL` is unavailable, and the MT5 lifecycle test skips where no terminal is
   installed. Both run on the Windows CI runner.
 - CI — lint/type-check, Ubuntu tests with coverage, Windows tests (unit,
-  strategy, research, integration, GUI), dependency audit, secret scan.
+  strategy, research, integration, GUI), Windows PyInstaller packaging smoke
+  with EXE validation, dependency audit, secret scan.
 - Research regression — deterministic fixture backtest must reproduce identical
   results across runs (`scripts/run_fixture_regression.py`).
 

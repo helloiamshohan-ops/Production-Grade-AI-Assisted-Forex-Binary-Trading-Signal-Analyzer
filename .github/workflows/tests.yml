@@ -1,8 +1,6 @@
 name: Tests
 
 on:
-  push:
-    branches: ["arena/7ba5e8b9-production-grade-ai-assisted-f"]
   workflow_dispatch:
   schedule:
     - cron: "17 3 * * 1"
