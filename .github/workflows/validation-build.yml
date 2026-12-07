@@ -1,0 +1,142 @@
+name: Validation build
+
+# Temporary 64-bit Windows validation build of the PR #3 branch for live
+# MT5 testing. This workflow NEVER tags, releases, or publishes anything and
+# never touches v0.1.0-beta.1. It exists because the published beta.1 EXE
+# predates the PR #3 fixes and cannot be used to validate them.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validation-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build temporary validation EXE (artifact only)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify product tree matches the audited PR #3 commit
+        shell: bash
+        run: |
+          set -e
+          AUDITED=798d60d741771ae02fc1356f3c0c2e77b1f2fcc6
+          git rev-parse "${AUDITED}^{commit}" >/dev/null
+          # The audited commit and HEAD may differ only in .github/.
+          git diff --exit-code "${AUDITED}" HEAD -- \
+            src tests scripts config assets pyproject.toml binary_bot.spec
+          echo "Product tree identical to audited commit ${AUDITED}"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install
+        run: pip install -e ".[dev,mt5]"
+
+      - name: Run full test suite
+        run: pytest -q
+
+      - name: Build executable
+        run: python scripts/build_windows.py --clean
+
+      - name: Validate executable (64-bit PE)
+        run: python scripts/validate_release.py dist/BinaryBot.exe
+
+      - name: Checksum and provenance
+        shell: bash
+        run: |
+          set -e
+          cd dist
+          sha256sum BinaryBot.exe > BinaryBot.exe.sha256
+          python - <<'PY'
+          import datetime
+          import hashlib
+          import json
+          import pathlib
+          import subprocess
+
+          exe = pathlib.Path("BinaryBot.exe")
+          digest = hashlib.sha256(exe.read_bytes()).hexdigest()
+          commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          audited = "798d60d741771ae02fc1356f3c0c2e77b1f2fcc6"
+          payload = {
+              "artifact": "BinaryBot.exe",
+              "sha256": digest,
+              "size_bytes": exe.stat().st_size,
+              "version_embedded": "0.1.0",
+              "build_commit": commit,
+              "audited_pr3_commit": audited,
+              "note": (
+                  "Temporary MT5-validation build for PR #3. NOT a release, "
+                  "NOT v0.1.0-beta.2, NOT code-signed. Product tree is "
+                  "identical to the audited commit (verified in-workflow). "
+                  "Do not distribute."
+              ),
+              "built_at_utc": datetime.datetime.now(datetime.UTC).isoformat(),
+              "runner_os": "windows-latest",
+              "tool": "PyInstaller",
+          }
+          pathlib.Path("provenance.json").write_text(
+              json.dumps(payload, indent=2) + "\n", encoding="utf-8"
+          )
+          print(json.dumps(payload, indent=2))
+          PY
+          python - <<'PY'
+          import textwrap
+          import pathlib
+
+          pathlib.Path("VALIDATION_README.txt").write_text(
+              textwrap.dedent("""\
+              Binary Bot - temporary MT5 validation build (PR #3 branch)
+              ==========================================================
+              This is NOT a release and NOT v0.1.0-beta.2. Do not distribute.
+              It is a 64-bit Windows build produced from the PR #3 branch for the
+              sole purpose of live-validating the MT5 timestamp fix against your
+              terminal.
+
+              Contents of this artifact:
+                BinaryBot.exe        - the application (unsigned; SmartScreen may warn)
+                BinaryBot.exe.sha256 - SHA-256 of the EXE (sha256sum -c BinaryBot.exe.sha256)
+                provenance.json      - exact source commit and build metadata
+
+              Full run instructions are in docs/WINDOWS_BETA_VALIDATION.md (Parts 4-6,
+              sections 6.1 and 6.2) of the repository at the same commit, and were
+              provided with the build notification. In short:
+                1. Stop the old beta.1 app if it is running.
+                2. Launch MT5 and keep it running and logged in (five pairs visible).
+                3. Windows clock: Settings > Time & language > Date & time,
+                   "Set time automatically" ON.
+                4. Run BinaryBot.exe (SmartScreen: More info > Run anyway is
+                   expected for an unsigned build).
+                5. Confirm Settings > source = mt5; reconnect; watch the MT5 page.
+                6. Collect %LOCALAPPDATA%\BinaryBot\logs\binary_bot.log
+                   (tick_diag, "Detected MT5", "re-detected", "keeping the previous offset")
+                7. Report: startup lines, first ~20 tick_diag lines per pair,
+                   broker/server names, offset consistency across the five pairs,
+                   tick freshness, M1 candles forming, History timestamps, health.
+              """),
+              encoding="utf-8",
+          )
+          PY
+
+      - name: Upload validation artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: validation-binarybot-${{ github.sha }}
+          path: |
+            dist/BinaryBot.exe
+            dist/BinaryBot.exe.sha256
+            dist/provenance.json
+            dist/VALIDATION_README.txt
+          if-no-files-found: error
+          retention-days: 14
