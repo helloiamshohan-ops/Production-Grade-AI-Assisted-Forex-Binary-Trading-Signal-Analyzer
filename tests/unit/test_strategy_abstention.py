@@ -391,3 +391,107 @@ def test_application_live_connection_cache_refreshes_snapshot(settings):
     snapshot = app.snapshot()
     assert snapshot["connection"] is fresh
     assert snapshot["connection"].last_tick_time == fresh.last_tick_time
+
+
+# ------------------------------------------- live diagnostic binding (audit 2)
+def test_snapshot_overlays_freshest_accepted_tick_into_connection(settings):
+    """GUI 'Last tick (UTC)' must reflect ticks accepted from the subscribed
+    pairs even when the connection_state() probe finds no tick of its own."""
+    app = Application(settings)
+    app._connection = ConnectionState(
+        status=DataSourceStatus.READY,
+        last_tick_time=None,  # startup probe found nothing
+        server_timezone_offset_hours=2.0,
+        time_mode="server-clock",
+        offset_source="tick-detection(future-tick)",
+    )
+
+    class _Feed:
+        def __init__(self, contexts):
+            self._contexts = contexts
+
+        @property
+        def contexts(self):
+            return dict(self._contexts)
+
+    older = SymbolContext(symbol="EURUSD")
+    newer = SymbolContext(symbol="GBPUSD")
+    older.last_tick_time = datetime(2026, 12, 7, 14, 30, 1, tzinfo=UTC)
+    newer.last_tick_time = datetime(2026, 12, 7, 14, 30, 9, tzinfo=UTC)
+    app._feed = _Feed({"EURUSD": older, "GBPUSD": newer})
+
+    snapshot = app.snapshot()
+    connection = snapshot["connection"]
+    assert connection.last_tick_time == newer.last_tick_time
+    # Display copy only: cached detection state untouched.
+    assert app._connection.last_tick_time is None
+
+
+def test_snapshot_keeps_probe_tick_when_newer_than_contexts(settings):
+    app = Application(settings)
+    probe_tick = datetime(2026, 12, 7, 14, 30, 30, tzinfo=UTC)
+    app._connection = ConnectionState(
+        status=DataSourceStatus.READY,
+        last_tick_time=probe_tick,
+        server_timezone_offset_hours=2.0,
+    )
+    context = SymbolContext(symbol="EURUSD")
+    context.last_tick_time = datetime(2026, 12, 7, 14, 30, 1, tzinfo=UTC)
+
+    class _Feed:
+        @property
+        def contexts(self):
+            return {"EURUSD": context}
+
+    app._feed = _Feed()
+    assert app.snapshot()["connection"].last_tick_time == probe_tick
+
+
+def test_build_state_probes_beyond_first_accessible_symbol(monkeypatch):
+    """_build_state must not depend on symbols_get() order: if the first
+    accessible symbol has no usable tick, later ones are probed."""
+    import types
+
+    import binary_bot.data.mt5_connector as mt5_module
+    from binary_bot.data.mt5_connector import MT5Connector
+
+    fixed_now = datetime(2026, 12, 7, 14, 30, 0, tzinfo=UTC)
+    tick_epoch_ms = int((fixed_now.timestamp() + 2 * 3600.0 - 1.0) * 1000)
+
+    fake = types.SimpleNamespace()
+    fake.TIMEFRAME_M1 = 1
+    fake.initialize = lambda **kwargs: True
+    fake.last_error = lambda: (0, "ok")
+    server_epoch = fixed_now.timestamp() + 2 * 3600.0
+    fake.terminal_info = lambda: types.SimpleNamespace(
+        build=6259, connected=True,
+        time_update=int(server_epoch), time_update_msc=int(server_epoch * 1000),
+    )
+    fake.account_info = lambda: types.SimpleNamespace(
+        company="MetaQuotes Ltd.", server="MetaQuotes-Demo", login=1,
+        currency="USD",
+    )
+    fake.symbols_get = lambda: [
+        types.SimpleNamespace(name="DEADSTOCK", visible=True),  # no tick stream
+        types.SimpleNamespace(name="EURUSD", visible=True),
+    ]
+
+    def symbol_info_tick(symbol):
+        if symbol == "DEADSTOCK":
+            return None
+        return types.SimpleNamespace(
+            symbol=symbol, time=tick_epoch_ms // 1000, time_msc=tick_epoch_ms,
+            bid=1.1, ask=1.1002, last=0.0, volume=1.0, flags=2,
+        )
+
+    fake.symbol_info_tick = symbol_info_tick
+
+    monkeypatch.setattr(mt5_module, "_load_mt5", lambda: fake)
+    monkeypatch.setattr(mt5_module, "utc_now", lambda: fixed_now)
+    monkeypatch.setattr(mt5_module, "discover_terminal", lambda path=None: "C:\\fake\\terminal64.exe")
+    monkeypatch.setattr(mt5_module, "is_running", lambda: True)
+
+    connector = MT5Connector(timeout=1.0)
+    state = connector.connect()
+    assert state.status is DataSourceStatus.CONNECTED
+    assert state.last_tick_time is not None

@@ -457,12 +457,36 @@ class Application:
     # -- snapshots ----------------------------------------------------------- #
     def snapshot(self) -> dict[str, object]:
         contexts: dict[str, dict] = {}
+        freshest_tick = None
         if self._feed is not None:
             for symbol, context in self._feed.contexts.items():
                 contexts[symbol] = context.snapshot()
+                tick_time = context.last_tick_time
+                if tick_time is not None and (
+                    freshest_tick is None or tick_time > freshest_tick
+                ):
+                    freshest_tick = tick_time
+        connection = self._connection
+        if (
+            connection is not None
+            and freshest_tick is not None
+            and (
+                connection.last_tick_time is None
+                or freshest_tick > connection.last_tick_time
+            )
+        ):
+            # The connector probe inside connection_state() checks an arbitrary
+            # broker symbol and may never yield a usable tick (e.g. an index or
+            # illiquid instrument first in symbols_get()). The GUI's "Last tick
+            # (UTC)" must reflect ticks actually accepted from the subscribed
+            # pairs, which the feed contexts track. Overlay a display copy;
+            # the cached detection state itself is untouched.
+            from dataclasses import replace as _dc_replace
+
+            connection = _dc_replace(connection, last_tick_time=freshest_tick)
         return {
             "running": self._running,
-            "connection": self._connection,
+            "connection": connection,
             "symbols": contexts,
             "broker_symbols": dict(self._broker_symbols),
             "health": self.health.snapshot(),

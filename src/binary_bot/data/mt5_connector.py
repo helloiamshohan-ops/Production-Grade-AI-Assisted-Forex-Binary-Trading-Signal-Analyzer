@@ -793,9 +793,19 @@ class MT5Connector(MarketDataSource):
         accessible = self._available_symbols() if status is DataSourceStatus.CONNECTED else ()
         last_tick: datetime | None = None
         if accessible:
-            probe = self.get_tick(accessible[0])
-            if probe is not None:
-                last_tick = probe.time
+            # symbols_get() order is broker-defined and often starts with an
+            # instrument with no usable tick stream; probe a few instead of
+            # just the first so a live pair's tick surfaces in diagnostics.
+            for candidate_symbol in accessible[:5]:
+                probe = self.get_tick(candidate_symbol)
+                if probe is not None:
+                    last_tick = probe.time
+                    break
+            if last_tick is None:
+                log.debug(
+                    "connection_state: no usable tick from the first %d accessible symbols",
+                    min(5, len(accessible)),
+                )
         return ConnectionState(
             status=status,
             terminal_path=self._path,
