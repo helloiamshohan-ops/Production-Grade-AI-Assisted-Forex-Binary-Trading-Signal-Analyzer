@@ -23,6 +23,7 @@ two can never be confused.
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from dataclasses import dataclass, field
 from datetime import timedelta
 
@@ -43,7 +44,7 @@ from binary_bot.strategies.base import StrategyContext
 from binary_bot.strategies.strategy_manager import StrategyManager
 from binary_bot.utils.helpers import new_id
 from binary_bot.utils.logging import get_logger
-from binary_bot.utils.time_utils import candle_id
+from binary_bot.utils.time_utils import as_utc, candle_id
 
 log = get_logger("research.backtester", "research")
 
@@ -104,6 +105,11 @@ class Backtester:
         engine normally cannot see it, so the default is ``False``.
         """
         result = BacktestResult(symbol=symbol)
+        # One sorted, point-in-time tick index serves both live-equivalent
+        # spread gating and strategy context. Future ticks must never enter an
+        # evaluation merely because the full settlement series was supplied.
+        tick_history = sorted(ticks or [], key=lambda tick: as_utc(tick.time))
+        tick_times = [as_utc(tick.time) for tick in tick_history]
         if exit_price_mode not in {NEXT_OPEN_MODE, SAME_CLOSE_MODE}:
             raise ValueError(f"unknown exit price mode: {exit_price_mode}")
         if len(candles) < 90:
@@ -121,14 +127,17 @@ class Backtester:
             result.evaluated_candles += 1
 
             cutoff = entry_candle.time - timedelta(minutes=1)
+            tick_end = bisect_right(tick_times, cutoff)
+            visible_ticks = tick_history[max(0, tick_end - 2000) : tick_end]
+            spread = visible_ticks[-1].spread if visible_ticks else None
             try:
-                regime = regime_from_candles(history[-300:])
+                regime = regime_from_candles(history[-300:], spread=spread)
             except Exception:  # noqa: BLE001
                 regime = None
             context = StrategyContext(
                 symbol=symbol,
                 candles=history,
-                ticks=[],
+                ticks=visible_ticks,
                 cutoff=cutoff,
                 regime=regime.regime if regime else "unknown",
             )
