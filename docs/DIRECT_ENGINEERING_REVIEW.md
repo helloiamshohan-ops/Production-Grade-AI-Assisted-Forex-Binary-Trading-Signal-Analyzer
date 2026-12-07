@@ -15,6 +15,7 @@
   1. Strategy Monitor was presenting an arbitrary first-symbol result as the result for each strategy.
   2. Strategy-specific parameter dictionaries were applied by mutating one shared StrategyContext, permitting parameter leakage from one strategy evaluation into the next.
 3. Historical broker-DST season selection compared the UTC clock hour against broker wall-clock transition hours, creating one-hour misclassification windows around spring/autumn transitions.
+4. The backtester omitted historical ticks from StrategyContext and called the regime classifier without the live spread input, so its stated live-decision parity missed the spread/ATR suitability gate.
 - CI and Windows GUI validation for this follow-up branch are pending. No production merge or beta.2 release is authorized by this report.
 
 ## Finding 1 — Strategy Monitor conflated symbol results
@@ -67,6 +68,20 @@ The connector supplies an aware UTC `now` to the history converter. The old impl
 
 **Tests added:** EU spring boundary and U.S. spring/autumn boundaries explicitly check pre/post-transition UTC instants.
 
+## Finding 4 — Backtests skipped live spread gating and point-in-time tick context
+
+**Severity:** HIGH (backtest/live parity)  
+**Location:** `src/binary_bot/research/backtester.py`
+
+The backtester accepted a tick history for expiry settlement but passed an empty tick list into every StrategyContext and called `regime_from_candles()` without the last observable spread. The live StrategyManager uses the most recent tick's spread when classifying each pair. As a result, historical evaluations could omit the live spread/ATR rejection gate and report candidate/outcome behavior from a different decision path.
+
+**Correction on this branch:**
+- Sort the supplied ticks once, then use `bisect_right` at each decision cutoff to obtain only ticks observable at that cutoff.
+- Pass the latest visible spread to the regime classifier and the latest 2,000 visible ticks to StrategyContext.
+- Future ticks remain available to expiry settlement only; they cannot leak into the signal decision.
+
+**Test added:** supplies one tick exactly at the cutoff and another 30 seconds later; verifies that the earlier tick and its spread are used, and the future tick is excluded.
+
 ## Strategy abstention and regime calibration
 
 The five strategy implementations explicitly reject `volatility_contraction`. That behavior is consistent with the current documented design; it is not appropriate to manufacture a candidate or lower strategy thresholds just to generate a signal.
@@ -102,7 +117,7 @@ The user's supplied suppression log lines show a per-pair, per-minute `no candid
 ## Verification status
 
 At the time this report was created:
-- The follow-up unit and GUI regression tests have been added, including DST transition-boundary regressions.
+- The follow-up unit and GUI regression tests have been added, including DST transition-boundary and point-in-time backtest spread regressions.
 - GitHub Actions CI for the follow-up branch has not yet completed.
 - Windows visual/DPI testing of the new per-pair 25-row Strategy Monitor is pending.
 - No live-market profitability or accuracy claim is supported.
