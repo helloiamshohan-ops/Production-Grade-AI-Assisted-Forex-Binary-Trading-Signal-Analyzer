@@ -29,6 +29,17 @@ jobs:
         run: ruff check src tests scripts
       - name: Mypy
         run: mypy src
+      - name: Validate workflow YAML
+        run: |
+          pip install -q pyyaml
+          python - <<'PY'
+          import pathlib
+          import yaml
+
+          for path in sorted(pathlib.Path(".github/workflows").glob("*.yml")):
+              yaml.safe_load(path.read_text())
+              print(f"ok: {path}")
+          PY
 
   test-linux:
     name: Tests (Ubuntu)
@@ -73,13 +84,13 @@ jobs:
         run: pytest tests/unit -q
       - name: Strategy and research tests
         run: pytest tests/strategies tests/research -q
-      - name: Integration: application lifecycle
+      - name: "Integration: application lifecycle"
         run: pytest tests/integration/test_application.py -q
-      - name: Integration: market feed
+      - name: "Integration: market feed"
         run: pytest tests/integration/test_market_feed.py -q
-      - name: Integration: signal pipeline
+      - name: "Integration: signal pipeline"
         run: pytest tests/integration/test_signal_pipeline.py -q
-      - name: Integration: edge cases
+      - name: "Integration: edge cases"
         run: pytest tests/integration/test_edge_cases.py -q
       - name: GUI tests
         run: pytest tests/gui -q
