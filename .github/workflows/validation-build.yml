@@ -2,9 +2,9 @@ name: Validation build
 
 # Temporary 64-bit Windows validation build of the PR #3 branch for live MT5
 # testing. Product tree must be byte-identical to commit
-# 80347cf3911a1d47639f03184a4380b602ba46c8 (the abstention-diagnostics and
-# timestamp-diagnostic fixes). This workflow NEVER tags, releases, or publishes
-# anything and never touches v0.1.0-beta.1.
+# 4fc19b545a5e57151eb3ae7e8032a7b5df5c1c8f (post-live-validation fixes). This
+# workflow NEVER tags, releases, or publishes anything and never touches
+# v0.1.0-beta.1.
 
 on:
   push:
@@ -30,11 +30,11 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Verify product tree matches commit 80347cf
+      - name: Verify product tree matches commit 4fc19b5
         shell: bash
         run: |
           set -e
-          SOURCE_COMMIT=80347cf3911a1d47639f03184a4380b602ba46c8
+          SOURCE_COMMIT=4fc19b545a5e57151eb3ae7e8032a7b5df5c1c8f
           git rev-parse "${SOURCE_COMMIT}^{commit}" >/dev/null
           # HEAD and the source commit may differ only in .github/.
           git diff --exit-code "${SOURCE_COMMIT}" HEAD -- \
@@ -80,7 +80,7 @@ jobs:
           exe = pathlib.Path("BinaryBot.exe")
           digest = hashlib.sha256(exe.read_bytes()).hexdigest()
           commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-          source_commit = "80347cf3911a1d47639f03184a4380b602ba46c8"
+          source_commit = "4fc19b545a5e57151eb3ae7e8032a7b5df5c1c8f"
           payload = {
               "artifact": "BinaryBot.exe",
               "sha256": digest,
@@ -93,7 +93,7 @@ jobs:
                   "Temporary MT5-validation build for PR #3 (strategy "
                   "abstention and timestamp-diagnostic fixes). NOT a release, "
                   "NOT v0.1.0-beta.2, NOT code-signed. Product tree is "
-                  "identical to source commit 80347cf (verified in-workflow). "
+                  "identical to source commit 4fc19b5 (verified in-workflow). "
                   "Do not distribute."
               ),
               "built_at_utc": datetime.datetime.now(datetime.UTC).isoformat(),
@@ -116,9 +116,9 @@ jobs:
               This is NOT a release and NOT v0.1.0-beta.2. Do not distribute.
               It is a 64-bit Windows build produced from the PR #3 branch
               (product tree identical to commit
-              80347cf3911a1d47639f03184a4380b602ba46c8) for the sole purpose of
+              4fc19b545a5e57151eb3ae7e8032a7b5df5c1c8f) for the sole purpose of
               live-validating the strategy-abstention and timestamp-diagnostic
-              fixes against your terminal. See docs/STRATEGY_ABSTENTION_AUDIT.md
+              fixes against your terminal. See docs/POST_LIVE_VALIDATION_REPORT.md
               at that commit.
 
               Contents of this artifact:
