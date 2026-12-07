@@ -129,10 +129,10 @@ class Application:
                 busy_timeout_ms=self.settings.storage.busy_timeout_ms,
             )
             if not self._db.integrity_check():
-                self.health.set("database", False, "integrity check failed")
+                self.health.set("database", False, "integrity check failed", persistent=True)
                 raise RuntimeError("database integrity check failed")
             self._repos = RepositorySet(self._db)
-            self.health.set("database", True, "connected", schema=self._db.schema_version())
+            self.health.set("database", True, "connected", persistent=True, schema=self._db.schema_version())
             self._beta = BetaSignalLogger(
                 self._repos,
                 source="synthetic" if self.settings.is_synthetic else "mt5",
@@ -169,7 +169,7 @@ class Application:
             }:
                 self._start_engine()
             else:
-                self.health.set("engine", False, f"data source {self._connection.status.value}")
+                self.health.set("engine", False, f"data source {self._connection.status.value}", persistent=True)
 
             self._outcomes = OutcomeResolver(
                 self._repos,
@@ -183,6 +183,7 @@ class Application:
                 self.event_bus,
                 self.health,
                 on_recovered=self._on_recovered,
+                on_live_state=self._on_live_connection,
             )
             self._reconnect.start()
 
@@ -211,7 +212,19 @@ class Application:
             ),
         )
         self._scheduler.start()
-        self.health.set("engine", True, "monitoring started")
+        self.health.set("engine", True, "monitoring started", persistent=True)
+
+    def _on_live_connection(self, state) -> None:
+        """Refresh the cached connection state while the feed is live.
+
+        The GUI renders the MT5 page from the connection snapshot; without this it
+        would show the one-shot startup state forever (blank Last tick,
+        stale offset). Publishes no event: the feed is healthy, nothing else
+        should react.
+        """
+        with self._lock:
+            if self._running:
+                self._connection = state
 
     def _on_recovered(self) -> None:
         """Re-wire symbols/history after the reconnect manager restores the feed."""
@@ -302,6 +315,7 @@ class Application:
             auto_start=self.settings.mt5.auto_start,
             auto_start_approved=self.settings.mt5.auto_start_approved,
             server_utc_offset_hours=self.settings.mt5.server_utc_offset_hours,
+            broker_dst_rule=self.settings.mt5.broker_dst_rule or None,
         )
 
     def _prepare_symbols(self) -> None:
@@ -341,9 +355,9 @@ class Application:
             self.diagnostics.record(
                 "symbols", f"unresolved symbols: {', '.join(missing)}"
             )
-            self.health.set("symbols", False, f"missing: {', '.join(missing)}")
+            self.health.set("symbols", False, f"missing: {', '.join(missing)}", persistent=True)
         else:
-            self.health.set("symbols", True, f"{len(resolved)} pairs mapped")
+            self.health.set("symbols", True, f"{len(resolved)} pairs mapped", persistent=True)
 
     def _warm_up(self) -> None:
         if self._feed is None:
@@ -443,12 +457,36 @@ class Application:
     # -- snapshots ----------------------------------------------------------- #
     def snapshot(self) -> dict[str, object]:
         contexts: dict[str, dict] = {}
+        freshest_tick = None
         if self._feed is not None:
             for symbol, context in self._feed.contexts.items():
                 contexts[symbol] = context.snapshot()
+                tick_time = context.last_tick_time
+                if tick_time is not None and (
+                    freshest_tick is None or tick_time > freshest_tick
+                ):
+                    freshest_tick = tick_time
+        connection = self._connection
+        if (
+            connection is not None
+            and freshest_tick is not None
+            and (
+                connection.last_tick_time is None
+                or freshest_tick > connection.last_tick_time
+            )
+        ):
+            # The connector probe inside connection_state() checks an arbitrary
+            # broker symbol and may never yield a usable tick (e.g. an index or
+            # illiquid instrument first in symbols_get()). The GUI's "Last tick
+            # (UTC)" must reflect ticks actually accepted from the subscribed
+            # pairs, which the feed contexts track. Overlay a display copy;
+            # the cached detection state itself is untouched.
+            from dataclasses import replace as _dc_replace
+
+            connection = _dc_replace(connection, last_tick_time=freshest_tick)
         return {
             "running": self._running,
-            "connection": self._connection,
+            "connection": connection,
             "symbols": contexts,
             "broker_symbols": dict(self._broker_symbols),
             "health": self.health.snapshot(),

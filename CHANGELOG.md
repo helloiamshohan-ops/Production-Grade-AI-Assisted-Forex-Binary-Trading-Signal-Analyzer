@@ -7,7 +7,14 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
-- **Explicit expiry settlement** (`research/expiry.py`): a one-minute contract
+- **Broker DST calendar rules for historical candles** (`utils/dst_history.py`,
+  `mt5.broker_dst_rule`): MT5 history loaded across a broker DST transition
+  is assigned per-segment offsets. With `"eu"` (last Sunday of March → last
+  Sunday of October) or `"us"` configured, each row is classified
+  summer/winter from its wall date, the winter offset is derived from the
+  trusted current offset, and the duplicated autumn fall-back hour is
+  resolved from the raw carried-epoch step-back. Without a rule no correction
+  is guessed — a seam warning is logged and candle order is preserved.
   is settled on the first valid observable price at or after the expiry
   timestamp. Tick-based settlement when ticks are available; next-candle-open
   for OHLC-only research; the legacy same-candle-close rule is retained as a
@@ -22,6 +29,40 @@ All notable changes to this project are documented here. The format follows
   and on recovery (audit finding MT5-1).
 
 ### Fixed
+- **Live MT5 timestamp handling (beta blocker)**: the connector misread MT5's
+  Unix-shaped epochs. MT5 terminals encode times either as absolute UTC epochs
+  or as the broker server's wall clock carried as an epoch (e.g. 3 h ahead on a
+  UTC+3 broker); the code applied a server-offset correction on top and, in
+  practice, read a `terminal_info().timezone` attribute the Python binding
+  does not expose, so the offset silently stayed 0 and every tick surfaced as
+  hours "in the future" and was rejected by the validator ("invalid tick:
+  future timestamp"), starving prices, candles, strategies and regimes. The
+  connector now detects the clock mode empirically from live tick epochs
+  (quarter-hour alignment, ≤90 s tolerance) and from newest future candle
+  opens, converts everything to aware UTC exactly once, prefers `time_msc`
+  for millisecond precision, shifts query bounds into the broker clock domain,
+  re-anchors the offset periodically and on repeated rejections (broker DST),
+  keeps validation strict (no tolerance changes), and logs a per-tick
+  `tick_diag` diagnostic line (raw epoch, interpreted UTC, Windows local, age,
+  futures-diff, verdict). The validator itself is unchanged. See
+  `docs/WINDOWS_BETA_VALIDATION.md` Part 6.1 for the re-test procedure.
+- **Warm-up detection bound**: when the broker clock mode is not yet known,
+  MT5 time queries now look ahead by the maximum broker offset (14 h) instead
+  of `now`; the forming broker bar is then visible and rates-based detection
+  can fire at warm-up. Query bounds are passed as unambiguous epoch seconds;
+  range APIs filter results back to the requested window.
+- **DST re-anchor clamp**: a periodically re-detected offset differing by
+  more than 1 h from the active one is refused loudly (logged and unchanged)
+  instead of being applied to subsequent ticks — EU/US DST moves are exactly
+  1 h, so anything larger is not a DST transition.
+- **Phantom "degraded" health**: one-shot health checks (database/engine/symbol
+  mapping) no longer decay to stale and drag the aggregate to degraded; the
+  reconnect supervision now refreshes the `mt5` component on every pass so
+  liveness no longer looks identical to failure. The health badge tooltip now
+  lists the exact unhealthy/stale components.
+- **GUI**: History/Strategies tables no longer clip column headers (resize
+  policies + minimum section widths); pair cards show "no evaluation yet"
+  instead of "0/0 active" when no evaluation has run.
 - **Backtest/live history alignment**: the backtester no longer grants itself
   the candle that closes exactly at the entry boundary, which the live engine
   cannot see at decision time.

@@ -17,9 +17,10 @@ from binary_bot.data.mt5_connector import MarketDataSource
 from binary_bot.data.symbol_context import SymbolContext
 from binary_bot.data.types import ConnectionState, DataSourceStatus, SymbolInfo
 from binary_bot.utils.logging import get_logger
-from binary_bot.utils.time_utils import utc_now
+from binary_bot.utils.time_utils import as_utc, utc_now
 
 log = get_logger("data.market_feed", "market")
+diag_log = get_logger("data.tick_diagnostics", "market")
 
 
 class SymbolReader(threading.Thread):
@@ -34,6 +35,7 @@ class SymbolReader(threading.Thread):
         *,
         poll_interval: float = 0.5,
         observer: FeedObserver | None = None,
+        tick_diagnostics: bool = True,
     ) -> None:
         super().__init__(name=f"reader-{context.symbol}", daemon=True)
         self._context = context
@@ -42,6 +44,7 @@ class SymbolReader(threading.Thread):
         self._bus = event_bus
         self._poll_interval = poll_interval
         self._observer = observer
+        self._tick_diagnostics_enabled = tick_diagnostics
         self._stop_event = threading.Event()
         self._error_count = 0
         self._quality_interval = 5.0
@@ -70,6 +73,41 @@ class SymbolReader(threading.Thread):
             self._stop_event.wait(self._poll_interval)
         log.info("Reader stopped for %s", self._context.symbol)
 
+    def _log_tick_diagnostics(self, tick, now, *, result: str, reason: str | None) -> None:
+        if not self._tick_diagnostics_enabled:
+            return
+        raw_fn = getattr(self._source, "last_tick_diagnostics", None)
+        raw = raw_fn(self._broker_symbol) if callable(raw_fn) else None
+        tick_time = as_utc(tick.time)
+        local_display = tick_time.astimezone()
+        delta_ms = (tick_time - now).total_seconds() * 1000.0
+        raw = raw or {}
+        diag_log.info(
+            "tick_diag symbol=%s raw_time=%s raw_time_msc=%s time_mode=%s offset_h=%s "
+            "interpreted_utc=%s local_display=%s now_utc=%s age_ms=%.0f "
+            "future_diff_ms=%.0f result=%s reason=%s",
+            self._context.symbol,
+            raw.get("raw_time"),
+            raw.get("raw_time_msc"),
+            raw.get("time_mode"),
+            (f"{raw['offset_hours']:+.2f}" if isinstance(raw.get("offset_hours"), (int, float)) else "n/a"),
+            tick_time.isoformat(timespec="milliseconds"),
+            local_display.isoformat(timespec="milliseconds"),
+            now.isoformat(timespec="milliseconds"),
+            (now - tick_time).total_seconds() * 1000.0,
+            delta_ms,
+            result,
+            reason or "-",
+        )
+
+    def _request_offset_refresh(self) -> None:
+        refresh = getattr(self._source, "request_offset_refresh", None)
+        if callable(refresh):
+            try:
+                refresh()
+            except Exception:  # noqa: BLE001 - diagnostics must never kill the reader
+                log.debug("offset refresh request failed", exc_info=True)
+
     def _poll_once(self) -> None:
         tick = self._source.get_tick(self._broker_symbol)
         now = utc_now()
@@ -81,8 +119,14 @@ class SymbolReader(threading.Thread):
         if not report.valid:
             self._context.missing_reason = f"invalid tick: {report.reason}"
             log.debug("Rejected tick for %s: %s", self._context.symbol, report.reason)
+            if report.reason == "future timestamp":
+                # The connector may have mis-detected the broker clock; ask it to
+                # re-anchor on the next poll instead of rejecting forever.
+                self._request_offset_refresh()
+            self._log_tick_diagnostics(tick, now, result="rejected", reason=report.reason)
             return
 
+        self._log_tick_diagnostics(tick, now, result="accepted", reason=None)
         ctx = self._context
         with ctx._lock:
             ctx.ticks.append(tick)
@@ -150,6 +194,8 @@ class MarketFeed:
         self._settings = settings
         self._bus = event_bus
         self._observer = observer
+        mt5_settings = getattr(settings, "mt5", None) if settings is not None else None
+        self._tick_diagnostics = bool(getattr(mt5_settings, "tick_diagnostics", True))
         self._contexts: dict[str, SymbolContext] = {}
         self._readers: dict[str, SymbolReader] = {}
         self._broker_symbols: dict[str, str] = {}
@@ -172,6 +218,7 @@ class MarketFeed:
                     broker_symbol=broker,
                     event_bus=self._bus,
                     observer=self._observer,
+                    tick_diagnostics=self._tick_diagnostics,
                 )
                 self._readers[canonical] = reader
                 reader.start()

@@ -1,0 +1,161 @@
+name: Validation build
+
+# Temporary 64-bit Windows validation build of the PR #3 branch for live MT5
+# testing. Product tree must be byte-identical to commit
+# 4fc19b545a5e57151eb3ae7e8032a7b5df5c1c8f (post-live-validation fixes). This
+# workflow NEVER tags, releases, or publishes anything and never touches
+# v0.1.0-beta.1.
+
+on:
+  push:
+    # Branch-only: workflow_dispatch cannot be used for a workflow that exists
+    # only on a non-default branch, so the build fires when this file lands.
+    branches: ["arena/51acc438-production-grade-ai-assisted-f"]
+    paths: [".github/workflows/validation-build.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validation-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build temporary validation EXE (artifact only)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify product tree matches commit 4fc19b5
+        shell: bash
+        run: |
+          set -e
+          SOURCE_COMMIT=4fc19b545a5e57151eb3ae7e8032a7b5df5c1c8f
+          git rev-parse "${SOURCE_COMMIT}^{commit}" >/dev/null
+          # HEAD and the source commit may differ only in .github/.
+          git diff --exit-code "${SOURCE_COMMIT}" HEAD -- \
+            src tests scripts config assets pyproject.toml binary_bot.spec
+          echo "Product tree identical to source commit ${SOURCE_COMMIT}"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install
+        run: pip install -e ".[dev,mt5]"
+
+      - name: Lint (ruff)
+        run: ruff check src tests
+
+      - name: Type-check (mypy)
+        run: mypy src/binary_bot
+
+      - name: Run full test suite
+        run: pytest -q
+
+      - name: Build executable
+        run: python scripts/build_windows.py --clean
+
+      - name: Validate executable (64-bit PE)
+        run: python scripts/validate_release.py dist/BinaryBot.exe
+
+      - name: Checksum and provenance
+        shell: bash
+        run: |
+          set -e
+          cd dist
+          sha256sum BinaryBot.exe > BinaryBot.exe.sha256
+          python - <<'PY'
+          import datetime
+          import hashlib
+          import json
+          import pathlib
+          import subprocess
+
+          exe = pathlib.Path("BinaryBot.exe")
+          digest = hashlib.sha256(exe.read_bytes()).hexdigest()
+          commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          source_commit = "4fc19b545a5e57151eb3ae7e8032a7b5df5c1c8f"
+          payload = {
+              "artifact": "BinaryBot.exe",
+              "sha256": digest,
+              "size_bytes": exe.stat().st_size,
+              "version_embedded": "0.1.0",
+              "build_commit": commit,
+              "source_commit": source_commit,
+              "product_tree_identical_to_source_commit": True,
+              "note": (
+                  "Temporary MT5-validation build for PR #3 (strategy "
+                  "abstention and timestamp-diagnostic fixes). NOT a release, "
+                  "NOT v0.1.0-beta.2, NOT code-signed. Product tree is "
+                  "identical to source commit 4fc19b5 (verified in-workflow). "
+                  "Do not distribute."
+              ),
+              "built_at_utc": datetime.datetime.now(datetime.UTC).isoformat(),
+              "runner_os": "windows-latest",
+              "tool": "PyInstaller",
+          }
+          pathlib.Path("provenance.json").write_text(
+              json.dumps(payload, indent=2) + "\n", encoding="utf-8"
+          )
+          print(json.dumps(payload, indent=2))
+          PY
+          python - <<'PY'
+          import textwrap
+          import pathlib
+
+          pathlib.Path("VALIDATION_README.txt").write_text(
+              textwrap.dedent("""\
+              Binary Bot - temporary MT5 validation build (PR #3 branch)
+              ==========================================================
+              This is NOT a release and NOT v0.1.0-beta.2. Do not distribute.
+              It is a 64-bit Windows build produced from the PR #3 branch
+              (product tree identical to commit
+              4fc19b545a5e57151eb3ae7e8032a7b5df5c1c8f) for the sole purpose of
+              live-validating the strategy-abstention and timestamp-diagnostic
+              fixes against your terminal. See docs/POST_LIVE_VALIDATION_REPORT.md
+              at that commit.
+
+              Contents of this artifact:
+                BinaryBot.exe        - the application (unsigned; SmartScreen may warn)
+                BinaryBot.exe.sha256 - SHA-256 of the EXE (sha256sum -c BinaryBot.exe.sha256)
+                provenance.json      - exact source commit and build metadata
+
+              Full run instructions are in docs/WINDOWS_BETA_VALIDATION.md (Parts 4-6,
+              sections 6.1 and 6.2) of the repository at the same commit, and were
+              provided with the build notification. In short:
+                1. Stop the old beta.1 app if it is running.
+                2. Launch MT5 and keep it running and logged in (five pairs visible).
+                3. Windows clock: Settings > Time & language > Date & time,
+                   "Set time automatically" ON.
+                4. Run BinaryBot.exe (SmartScreen: More info > Run anyway is
+                   expected for an unsigned build).
+                5. Confirm Settings > source = mt5; reconnect; watch the MT5 page.
+                6. Collect %LOCALAPPDATA%\BinaryBot\logs\binary_bot.log
+                   (tick_diag, "Detected MT5", "re-detected", "keeping the previous offset")
+                7. Report: startup lines, first ~20 tick_diag lines per pair,
+                   broker/server names, offset consistency across the five pairs,
+                   tick freshness, M1 candles forming, health, the MT5 page
+                   "Offset mode / source" row, and per-strategy abstention
+                   reasons in the Strategy Monitor page.
+              """),
+              encoding="utf-8",
+          )
+          PY
+
+      - name: Upload validation artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: validation-binarybot-${{ github.sha }}
+          path: |
+            dist/BinaryBot.exe
+            dist/BinaryBot.exe.sha256
+            dist/provenance.json
+            dist/VALIDATION_README.txt
+          if-no-files-found: error
+          retention-days: 14

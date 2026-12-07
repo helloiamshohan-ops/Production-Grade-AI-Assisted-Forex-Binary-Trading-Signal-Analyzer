@@ -5,6 +5,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QHeaderView,
+    QLabel,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -37,14 +38,27 @@ class StrategiesPage(QWidget):
         layout.setContentsMargins(12, 12, 12, 12)
         self._table = QTableWidget(len(STRATEGY_NAMES), len(self._columns), self)
         self._table.setHorizontalHeaderLabels(self._columns)
-        self._table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        header = self._table.horizontalHeader()
+        header.setMinimumSectionSize(56)
+        for column in range(len(self._columns) - 1):
+            header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(len(self._columns) - 1, QHeaderView.ResizeMode.Stretch)
         self._table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self._table.setAlternatingRowColors(True)
+        self._details = QLabel("Select a strategy row to inspect the full abstention reason.")
+        self._details.setWordWrap(True)
+        self._details.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self._details.setObjectName("muted")
+        self._details.setMinimumHeight(48)
         layout.addWidget(self._table)
+        layout.addWidget(self._details)
+        self._reasons: dict[int, str] = {}
+        self._table.itemSelectionChanged.connect(self._show_selected_reason)
 
     def refresh(self) -> None:
         manager = self._app.manager
         strategies = manager.strategies if manager else {}
+        self._reasons.clear()
         for row, name in enumerate(STRATEGY_NAMES):
             strategy = strategies.get(name)
             snapshot = self._store.snapshot.get("symbols", {})
@@ -79,4 +93,17 @@ class StrategiesPage(QWidget):
             self._table.setItem(row, 5, QTableWidgetItem(status))
             self._table.setItem(row, 6, QTableWidgetItem(regime))
             self._table.setItem(row, 7, QTableWidgetItem(sample))
-            self._table.setItem(row, 8, QTableWidgetItem(reason))
+            reason_item = QTableWidgetItem(reason)
+            reason_item.setToolTip(reason)
+            self._table.setItem(row, 8, reason_item)
+            self._reasons[row] = reason
+        if self._table.currentRow() >= 0:
+            self._show_selected_reason()
+
+    def _show_selected_reason(self) -> None:
+        row = self._table.currentRow()
+        reason = self._reasons.get(row, "")
+        if not reason:
+            self._details.setText("No abstention reason recorded for the selected strategy.")
+            return
+        self._details.setText(f"Full reason: {reason}")

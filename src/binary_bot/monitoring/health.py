@@ -20,6 +20,11 @@ class ComponentHealth:
     message: str
     last_update: datetime = field(default_factory=utc_now)
     detail: dict[str, object] = field(default_factory=dict)
+    # ``persistent`` marks one-shot startup checks (database schema, engine,
+    # symbol mapping) that are not re-probed periodically. They keep their
+    # verdict until re-evaluated instead of decaying to "stale" and dragging
+    # the overall status to degraded. Live components stay refresh-based.
+    persistent: bool = False
 
 
 class HealthMonitor:
@@ -34,8 +39,16 @@ class HealthMonitor:
         with self._lock:
             self._components[component.name] = component
 
-    def set(self, name: str, healthy: bool, message: str, **detail: object) -> None:
-        self.update(ComponentHealth(name, healthy, message, detail=dict(detail)))
+    def set(
+        self,
+        name: str,
+        healthy: bool,
+        message: str,
+        *,
+        persistent: bool = False,
+        **detail: object,
+    ) -> None:
+        self.update(ComponentHealth(name, healthy, message, detail=dict(detail), persistent=persistent))
 
     def from_connection(self, state: ConnectionState) -> None:
         healthy = state.status in {
@@ -69,7 +82,8 @@ class HealthMonitor:
         stale = [
             name
             for name, health in self._components.items()
-            if (utc_now() - health.last_update).total_seconds() > self._stale_after
+            if not health.persistent
+            and (utc_now() - health.last_update).total_seconds() > self._stale_after
         ]
         overall = all(item["healthy"] for item in components.values()) and not stale
         return {

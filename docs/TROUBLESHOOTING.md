@@ -52,13 +52,32 @@ EURUSD = "EURUSD.a"
 
 ## Candle alignment looks off
 
-If signal timestamps are offset by a whole number of hours, set the broker
-server UTC offset in Settings → MT5, or:
+Since v0.1.0-beta.2 the connector auto-detects the broker's clock mode and
+offset from live tick epochs (see the `data.tick_diagnostics` `tick_diag` log
+lines and the `Detected MT5 broker server clock` startup message). If
+timestamps are still off by a whole number of hours — e.g. a US broker whose
+server clock is **behind** UTC and therefore undetectable from ticks, or you
+launched while the market was closed — pin the offset in
+`%LOCALAPPDATA%\BinaryBot\config\config.toml`:
 
 ```toml
 [mt5]
-server_utc_offset_hours = 2.0
+server_utc_offset_hours = 2.0   # e.g. +2.0 / +3.0 forex Europe, -5.0 US (EST)
 ```
+
+Restart the app and verify the `tick_diag` lines show `result=accepted`.
+
+If your **warm-up history spans the broker's DST transition** and candles
+before it look one hour off, set the broker's calendar rule (live ticks are
+not affected):
+
+```toml
+[mt5]
+broker_dst_rule = "eu"   # or "us"; replaces \u00b1 1 h across the seam
+```
+
+Without the rule the connector never guesses — it logs a seam warning and
+leaves the pre-transition rows at the current offset (documented limitation).
 
 ## Synthetic mode
 

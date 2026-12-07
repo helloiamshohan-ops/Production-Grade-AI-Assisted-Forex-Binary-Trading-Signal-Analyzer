@@ -10,7 +10,15 @@ symbols = ["EURUSD", "GBPUSD", "USDJPY", "USDCHF", "AUDUSD"]
 auto_start = false
 auto_start_approved = false
 connection_timeout = 10.0
-# server_utc_offset_hours = 0.0   # uncomment to override auto-detection
+# Pin the broker server's UTC offset if auto-detection is insufficient
+# (e.g. negative-offset US brokers, or launch while the market is closed):
+# server_utc_offset_hours = 2.0
+# Broker DST rule for exact historical candle timestamps across a broker DST
+# transition (live tick handling does not use this). 'eu' covers brokers on
+# European rules (last Sunday of March → last Sunday of October), 'us' covers
+# US rules. Leave unset to disable.
+# broker_dst_rule = "eu"
+tick_diagnostics = true   # per-tick diagnostic log lines; set false to silence
 tick_max_age_seconds = 10.0
 candle_max_age_seconds = 120.0
 history_lookback_candles = 240

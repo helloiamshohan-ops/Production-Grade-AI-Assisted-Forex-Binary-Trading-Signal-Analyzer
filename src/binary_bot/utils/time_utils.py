@@ -1,14 +1,15 @@
 """Time utilities.
 
-Canonical internal time is **UTC** as a timezone-aware ``datetime``. MT5 returns
-broker *server time* as naive datetimes; the connector attaches the terminal's
-server timezone offset before conversion to UTC. Windows local time is used
-only for display.
+Canonical internal time is **UTC** as a timezone-aware ``datetime``. MT5
+terminals encode times either as absolute UTC epochs or as the broker server's
+wall clock expressed as a Unix-shaped epoch; the connector detects the mode and
+normalises everything to UTC (see ``binary_bot.data.mt5_connector``). Windows
+local time is used **only for display** and is never stored or compared.
 """
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
 
 M1 = timedelta(minutes=1)
 M5 = timedelta(minutes=5)
@@ -31,9 +32,13 @@ def as_utc(dt: datetime) -> datetime:
     return dt.astimezone(UTC)
 
 
-def to_local(dt: datetime) -> datetime:
-    """Convert a UTC datetime to the Windows local timezone for display."""
-    return as_utc(dt).astimezone()
+def to_local(dt: datetime, tz: tzinfo | None = None) -> datetime:
+    """Convert a UTC datetime to a local timezone for display only.
+
+    ``tz`` is a ``tzinfo`` (e.g. ``zoneinfo.ZoneInfo``); defaults to the
+    system local timezone (Windows local time in production).
+    """
+    return as_utc(dt).astimezone(tz) if tz is not None else as_utc(dt).astimezone()
 
 
 def format_local(dt: datetime, fmt: str = "%Y-%m-%d %H:%M:%S") -> str:

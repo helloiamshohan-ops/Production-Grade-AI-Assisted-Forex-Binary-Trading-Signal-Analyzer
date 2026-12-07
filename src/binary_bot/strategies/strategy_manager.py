@@ -134,6 +134,9 @@ class StrategyManager:
             quality = symbol_context.quality
 
         if len(candles) < 30:
+            log.info("Insufficient candles for %s: %d < 30; skipping evaluation", symbol, len(candles))
+            with symbol_context._lock:
+                symbol_context.missing_reason = f"insufficient candles: {len(candles)}/30"
             return []
 
         spread = ticks[-1].spread if ticks else None
@@ -144,6 +147,7 @@ class StrategyManager:
             ticks=ticks[-2000:],
             cutoff=cutoff,
             regime=regime.regime,
+            regime_reasons=tuple(regime.reasons),
             data_quality=quality,
             symbol_info=info,
         )

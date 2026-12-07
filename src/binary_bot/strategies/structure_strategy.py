@@ -45,7 +45,7 @@ class StructureStrategy(Strategy):
         if len(context.candles) < self.min_candles:
             return self._neutral(context, f"insufficient candles ({len(context.candles)})")
         if not self.regime_suitable(context.regime):
-            return self._neutral(context, f"regime {context.regime} unsuitable")
+            return self._neutral(context, self.regime_unsuitable_reason(context))
 
         order = int(context.params.get("swing_order", 3))
         candles = context.candles

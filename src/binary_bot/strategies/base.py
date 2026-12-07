@@ -30,6 +30,7 @@ class StrategyContext:
     ticks: list[Tick]
     cutoff: datetime
     regime: str = "unknown"
+    regime_reasons: tuple[str, ...] = ()
     data_quality: DataQuality | None = None
     symbol_info: SymbolInfo | None = None
     params: dict[str, Any] = field(default_factory=dict)
@@ -83,6 +84,13 @@ class Strategy(ABC):
 
     def regime_suitable(self, regime: str) -> bool:
         return regime in self.suitable_regimes
+
+    def regime_unsuitable_reason(self, context: StrategyContext) -> str:
+        """Precise abstention reason: what this strategy supports and why
+        the classifier rejected the current regime."""
+        requirement = "/".join(self.suitable_regimes)
+        detail = "; ".join(context.regime_reasons) if context.regime_reasons else "classifier reported no reason"
+        return f"regime {context.regime} unsuitable for {self.name} (requires {requirement}; classifier: {detail})"
 
     def _neutral(
         self,

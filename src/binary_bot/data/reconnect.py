@@ -40,6 +40,7 @@ class ReconnectManager(threading.Thread):
         poll_interval: float = 5.0,
         jitter: float = 0.0,
         on_recovered: Callable[[], None] | None = None,
+        on_live_state: Callable[[ConnectionState], None] | None = None,
     ) -> None:
         super().__init__(name="reconnect-monitor", daemon=True)
         self._settings = settings
@@ -49,6 +50,7 @@ class ReconnectManager(threading.Thread):
         self._poll_interval = poll_interval
         self._jitter = jitter
         self._on_recovered = on_recovered
+        self._on_live_state = on_live_state
         self._stop_event = threading.Event()
         self._delay = float(settings.mt5.reconnect_initial_delay)
         self._attempts = 0
@@ -73,6 +75,20 @@ class ReconnectManager(threading.Thread):
         if state.is_live_data:
             self._attempts = 0
             self._delay = float(self._settings.mt5.reconnect_initial_delay)
+            # Keep the mt5 component fresh so the aggregate health does not
+            # decay to "stale" merely because nothing published an event.
+            self._health.set(
+                "mt5",
+                True,
+                state.status.value,
+                last_tick=state.last_tick_time.isoformat() if state.last_tick_time else None,
+                offset_h=state.server_timezone_offset_hours,
+            )
+            if self._on_live_state is not None:
+                try:
+                    self._on_live_state(state)
+                except Exception:  # noqa: BLE001 - freshness must never kill supervision
+                    log.exception("live-state callback failed")
             return self._poll_interval
 
         self._bus.publish(ConnectionChanged(state))
