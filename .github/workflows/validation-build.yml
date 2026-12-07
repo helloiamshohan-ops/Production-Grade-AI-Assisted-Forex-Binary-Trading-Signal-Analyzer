@@ -1,9 +1,10 @@
 name: Validation build
 
-# Temporary 64-bit Windows validation build of the PR #3 branch for live
-# MT5 testing. This workflow NEVER tags, releases, or publishes anything and
-# never touches v0.1.0-beta.1. It exists because the published beta.1 EXE
-# predates the PR #3 fixes and cannot be used to validate them.
+# Temporary 64-bit Windows validation build of the PR #3 branch for live MT5
+# testing. Product tree must be byte-identical to commit
+# 80347cf3911a1d47639f03184a4380b602ba46c8 (the abstention-diagnostics and
+# timestamp-diagnostic fixes). This workflow NEVER tags, releases, or publishes
+# anything and never touches v0.1.0-beta.1.
 
 on:
   push:
@@ -29,16 +30,16 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Verify product tree matches the audited PR #3 commit
+      - name: Verify product tree matches commit 80347cf
         shell: bash
         run: |
           set -e
-          AUDITED=798d60d741771ae02fc1356f3c0c2e77b1f2fcc6
-          git rev-parse "${AUDITED}^{commit}" >/dev/null
-          # The audited commit and HEAD may differ only in .github/.
-          git diff --exit-code "${AUDITED}" HEAD -- \
+          SOURCE_COMMIT=80347cf3911a1d47639f03184a4380b602ba46c8
+          git rev-parse "${SOURCE_COMMIT}^{commit}" >/dev/null
+          # HEAD and the source commit may differ only in .github/.
+          git diff --exit-code "${SOURCE_COMMIT}" HEAD -- \
             src tests scripts config assets pyproject.toml binary_bot.spec
-          echo "Product tree identical to audited commit ${AUDITED}"
+          echo "Product tree identical to source commit ${SOURCE_COMMIT}"
 
       - uses: actions/setup-python@v5
         with:
@@ -47,6 +48,12 @@ jobs:
 
       - name: Install
         run: pip install -e ".[dev,mt5]"
+
+      - name: Lint (ruff)
+        run: ruff check src tests
+
+      - name: Type-check (mypy)
+        run: mypy src/binary_bot
 
       - name: Run full test suite
         run: pytest -q
@@ -73,18 +80,20 @@ jobs:
           exe = pathlib.Path("BinaryBot.exe")
           digest = hashlib.sha256(exe.read_bytes()).hexdigest()
           commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-          audited = "798d60d741771ae02fc1356f3c0c2e77b1f2fcc6"
+          source_commit = "80347cf3911a1d47639f03184a4380b602ba46c8"
           payload = {
               "artifact": "BinaryBot.exe",
               "sha256": digest,
               "size_bytes": exe.stat().st_size,
               "version_embedded": "0.1.0",
               "build_commit": commit,
-              "audited_pr3_commit": audited,
+              "source_commit": source_commit,
+              "product_tree_identical_to_source_commit": True,
               "note": (
-                  "Temporary MT5-validation build for PR #3. NOT a release, "
+                  "Temporary MT5-validation build for PR #3 (strategy "
+                  "abstention and timestamp-diagnostic fixes). NOT a release, "
                   "NOT v0.1.0-beta.2, NOT code-signed. Product tree is "
-                  "identical to the audited commit (verified in-workflow). "
+                  "identical to source commit 80347cf (verified in-workflow). "
                   "Do not distribute."
               ),
               "built_at_utc": datetime.datetime.now(datetime.UTC).isoformat(),
@@ -105,9 +114,12 @@ jobs:
               Binary Bot - temporary MT5 validation build (PR #3 branch)
               ==========================================================
               This is NOT a release and NOT v0.1.0-beta.2. Do not distribute.
-              It is a 64-bit Windows build produced from the PR #3 branch for the
-              sole purpose of live-validating the MT5 timestamp fix against your
-              terminal.
+              It is a 64-bit Windows build produced from the PR #3 branch
+              (product tree identical to commit
+              80347cf3911a1d47639f03184a4380b602ba46c8) for the sole purpose of
+              live-validating the strategy-abstention and timestamp-diagnostic
+              fixes against your terminal. See docs/STRATEGY_ABSTENTION_AUDIT.md
+              at that commit.
 
               Contents of this artifact:
                 BinaryBot.exe        - the application (unsigned; SmartScreen may warn)
@@ -128,7 +140,9 @@ jobs:
                    (tick_diag, "Detected MT5", "re-detected", "keeping the previous offset")
                 7. Report: startup lines, first ~20 tick_diag lines per pair,
                    broker/server names, offset consistency across the five pairs,
-                   tick freshness, M1 candles forming, History timestamps, health.
+                   tick freshness, M1 candles forming, health, the MT5 page
+                   "Offset mode / source" row, and per-strategy abstention
+                   reasons in the Strategy Monitor page.
               """),
               encoding="utf-8",
           )
