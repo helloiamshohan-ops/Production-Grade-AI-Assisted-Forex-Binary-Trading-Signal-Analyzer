@@ -1,10 +1,13 @@
 """Build the Windows executable with PyInstaller.
 
 Run on Windows:
-    python scripts/build_windows.py [--onefile]
+    python scripts/build_windows.py [--clean]
 
-The authoritative PyInstaller configuration is ``binary_bot.spec``. This script
-sets build metadata (version, timestamp) and invokes PyInstaller.
+The authoritative PyInstaller configuration is ``binary_bot.spec`` (one-file
+EXE named ``BinaryBot``). PyInstaller rejects makespec options such as
+``--name``/``--onefile`` when a spec file is supplied, so this script only
+forwards the options that remain valid (``--distpath``, ``--workpath``,
+``--clean``, ``--noconfirm``).
 """
 
 from __future__ import annotations
@@ -18,8 +21,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--onefile", action="store_true", help="Build a single-file EXE")
+    parser = argparse.ArgumentParser(description="Build the Binary Bot Windows executable.")
     parser.add_argument("--clean", action="store_true", help="Clean previous build outputs")
     args = parser.parse_args(argv)
 
@@ -34,8 +36,6 @@ def main(argv: list[str] | None = None) -> int:
         "-m",
         "PyInstaller",
         "--noconfirm",
-        "--name",
-        "BinaryBot",
         "--distpath",
         str(REPO_ROOT / "dist"),
         "--workpath",
@@ -43,8 +43,6 @@ def main(argv: list[str] | None = None) -> int:
     ]
     if args.clean:
         command.append("--clean")
-    if args.onefile:
-        command.append("--onefile")
     command.append(str(REPO_ROOT / "binary_bot.spec"))
 
     print("Running:", " ".join(command))
@@ -57,7 +55,11 @@ def main(argv: list[str] | None = None) -> int:
     if exe.exists():
         print(f"Built: {exe} ({exe.stat().st_size} bytes)")
     else:
-        print("Build completed but BinaryBot.exe was not found", file=sys.stderr)
+        print(
+            "Build completed but dist/BinaryBot.exe was not found. "
+            "This script must run on Windows.",
+            file=sys.stderr,
+        )
         return 1
     return 0
 

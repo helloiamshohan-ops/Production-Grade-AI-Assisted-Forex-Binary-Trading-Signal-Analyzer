@@ -1,7 +1,8 @@
 """Validate a packaged release.
 
-Checks that the executable exists, is a 64-bit Windows PE, reports the expected
-version metadata, and that no debug artefacts are present.
+Checks that the executable exists, is a 64-bit Windows PE, and is large enough to
+plausibly contain the bundled runtime. It cannot verify code-signing or the
+embedded version resource; those are recorded in ``provenance.txt``.
 """
 
 from __future__ import annotations
@@ -38,7 +39,7 @@ def is_64bit(path: Path) -> bool:
         return False
 
 
-def validate(exe: Path, *, expect_version: str | None = None) -> list[str]:
+def validate(exe: Path) -> list[str]:
     problems: list[str] = []
     if not exe.exists():
         problems.append(f"missing: {exe}")
@@ -57,10 +58,9 @@ def validate(exe: Path, *, expect_version: str | None = None) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("exe", nargs="?", default="dist/BinaryBot.exe")
-    parser.add_argument("--version", default=None)
     args = parser.parse_args(argv)
     exe = Path(args.exe) if Path(args.exe).is_absolute() else Path(__file__).resolve().parent.parent / args.exe
-    problems = validate(exe, expect_version=args.version)
+    problems = validate(exe)
     if problems:
         for problem in problems:
             print(f"FAIL: {problem}")
