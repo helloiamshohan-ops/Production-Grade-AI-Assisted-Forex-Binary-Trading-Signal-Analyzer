@@ -1,6 +1,9 @@
-from datetime import UTC
+from datetime import UTC, timedelta
+from types import SimpleNamespace
 
+import binary_bot.research.backtester as backtester_module
 from binary_bot.core.event_bus import EventBus
+from binary_bot.data.types import Tick
 from binary_bot.research.backtester import Backtester
 from binary_bot.research.calibration import calibration_report
 from binary_bot.research.performance import aggregate_by
@@ -65,3 +68,55 @@ def test_aggregate_by_pair(settings):
         return
     grouped = aggregate_by(result.outcomes, "pair")
     assert "EURUSD" in grouped
+
+
+def test_backtest_uses_only_ticks_visible_at_cutoff_for_spread_gate(
+    settings, monkeypatch
+):
+    candles = make_candles(90)
+    cutoff = candles[60].time
+    visible_tick = Tick(
+        symbol="EURUSD",
+        time=cutoff,
+        bid=1.1000,
+        ask=1.1004,
+        spread=0.0004,
+        source="test",
+    )
+    future_tick = Tick(
+        symbol="EURUSD",
+        time=cutoff + timedelta(seconds=30),
+        bid=1.1000,
+        ask=1.1008,
+        spread=0.0008,
+        source="test",
+    )
+
+    class CaptureManager:
+        def __init__(self):
+            self.contexts = []
+
+        def evaluate(self, context):
+            self.contexts.append(context)
+            return []
+
+    manager = CaptureManager()
+    observed_spreads = []
+
+    def fake_regime(history, *, spread=None):
+        observed_spreads.append(spread)
+        return SimpleNamespace(regime="ranging")
+
+    monkeypatch.setattr(backtester_module, "regime_from_candles", fake_regime)
+    result = Backtester(settings, manager).run_symbol(
+        "EURUSD",
+        candles,
+        ticks=[future_tick, visible_tick],
+    )
+
+    assert result.evaluated_candles > 0
+    first_context = manager.contexts[0]
+    assert first_context.cutoff == cutoff
+    assert first_context.ticks == [visible_tick]
+    assert first_context.ticks[-1].time <= first_context.cutoff
+    assert observed_spreads[0] == visible_tick.spread
