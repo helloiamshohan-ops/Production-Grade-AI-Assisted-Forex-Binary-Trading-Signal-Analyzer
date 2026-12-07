@@ -7,8 +7,68 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
-- Phase 0 planning baseline: architecture, SRS, roadmap, testing strategy,
-  risk register, module dependency map.
+- Nothing yet. All 0.1.0 scope is listed below.
 
-## [0.1.0] - TBD
-Initial production release (planned).
+## [0.1.0] - 2026-12-06
+
+First production release. Signal-only Forex binary-options research analyzer.
+
+### Added
+- **Read-only MT5 integration** (`data/mt5_connector.py`, `data/mt5_discovery.py`):
+  terminal auto-discovery (install paths, registry, running process), optional
+  approved auto-start, symbol mapping with broker-suffix matching, tick and M1
+  rate reads, connection-state reporting. No order, trade, or position APIs.
+- **Deterministic market pipeline** (`data/candle_builder.py`,
+  `data/data_validator.py`, `data/market_feed.py`): tick → M1 candle builder
+  with the "open = first observed tick in the minute" invariant, partial-candle
+  exclusion, staleness/quality assessment, and a reader thread publishing
+  immutable snapshots.
+- **One-minute synchronisation** (`synchronization/`): system/simulated clocks,
+  clock-jump monitor, latency monitor, and a candle scheduler that pre-computes
+  strictly before the boundary and publishes only on a tick-confirmed new
+  minute, suppressing (never fabricating) on missed boundaries or overruns.
+- **Indicators** (`indicators/`): causal swing detection (confirmation-indexed,
+  non-repainting), ATR/Bollinger/ADX/RSI/ROC, realised volatility, rolling
+  statistics and bootstrap intervals.
+- **Five independent strategies** (`strategies/`): market structure/price action,
+  trend/momentum/acceleration, volatility/regime, liquidity/key-levels, and
+  quantitative statistical patterns. Each returns a research strength score in
+  `[0, 1]` — explicitly not a probability.
+- **Signal pipeline** (`signals/`): candidate generation, weighted consensus
+  with correlated-group discount, conflict suppression, data-quality and regime
+  gates, one-signal-per-pair-per-candle deduplication (memory + SQLite), and a
+  publisher that records suppression reasons.
+- **Research engine** (`research/`): reproducible backtester (entry = entry-candle
+  open, exit = same-candle close), walk-forward, out-of-sample reporting,
+  calibration (ECE/Brier), regime breakdowns, and bootstrap uncertainty.
+- **Monitoring** (`monitoring/`): metrics registry, health monitor, diagnostics
+  collector with JSON export.
+- **PySide6 dark GUI** (`gui/`): dashboard with five pair cards, live signal
+  feed, history (search/filter/CSV export), strategy monitor, performance,
+  MT5 diagnostics and settings pages.
+- **SQLite persistence** (`storage/`): schema v1 with migrations, WAL, foreign
+  keys, integrity checks, retention trim, backup/restore, and repositories for
+  signals, evaluations, snapshots, and performance.
+- **Tooling**: `main.py` CLI (GUI, headless, `--synthetic`, `--diagnose`,
+  `--backtest`), `scripts/` (environment check, backtest runner, deterministic
+  fixture regression, Windows build, release validation), PyInstaller spec,
+  default TOML config.
+- **CI/CD** (`.github/workflows/`): lint + type-check, Ubuntu and Windows test
+  matrices, dependency audit, secret scan, research/packaging regression, and a
+  tag-triggered Windows release pipeline with provenance.
+- **Tests**: 124 passing across unit, strategy, research, integration and GUI
+  layers, plus deterministic fixture regression.
+
+### Fixed
+- `.gitignore` no longer ignores `src/binary_bot/data/` (the `data/` pattern
+  matched the source package, so it was never committed).
+- `scripts/build_windows.py` no longer passes `--name`/`--onefile` to
+  PyInstaller, which rejects makespec options when a `.spec` file is supplied.
+
+### Known limitations
+- Live behaviour against a real MetaTrader 5 terminal has not been validated in
+  this environment (no MT5 on the build host); the MT5 path is covered by
+  deterministic fixtures and synthetic data.
+- The release executable is not code-signed.
+- GUI rendering is validated on the Windows CI runner, not on this Linux host
+  (no `libGL`).

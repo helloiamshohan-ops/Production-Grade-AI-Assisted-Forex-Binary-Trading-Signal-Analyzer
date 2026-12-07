@@ -147,6 +147,24 @@ pytest
 python scripts/build_windows.py
 ```
 
+## Project status
+
+Verified on every push:
+
+- `ruff check src tests scripts` — clean.
+- `mypy src` — clean (89 source files).
+- `pytest` — **124 passed, 2 skipped**. The GUI test module skips where Qt /
+  `libGL` is unavailable, and the MT5 lifecycle test skips where no terminal is
+  installed. Both run on the Windows CI runner.
+- CI — lint/type-check, Ubuntu tests with coverage, Windows tests (unit,
+  strategy, research, integration, GUI), dependency audit, secret scan.
+- Research regression — deterministic fixture backtest must reproduce identical
+  results across runs (`scripts/run_fixture_regression.py`).
+
+Not yet validated in this environment: a live MetaTrader 5 session (no terminal
+on the build host) and a code-signed release. See
+[docs/RELEASE_PROCESS.md](docs/RELEASE_PROCESS.md).
+
 ## Documentation
 
 - [Architecture](docs/ARCHITECTURE.md)
