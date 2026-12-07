@@ -40,8 +40,9 @@
   boundary using only point-in-time data, then publishes with true latency.
 - **Conservative signal validation** — data-quality gates, regime suitability,
   conflict resolution, and one-signal-per-pair-per-candle deduplication.
-- **Reproducible research** — backtester, walk-forward, out-of-sample,
-  calibration, regime analysis, and bootstrap uncertainty.
+- **Reproducible research** — point-in-time backtester with explicit
+  first-observable-price expiry settlement, deterministic fixture regression,
+  bootstrap uncertainty, plus walk-forward and calibration analysis modules.
 - **Premium dark PySide6 dashboard** — pair cards, live feed, history,
   strategy monitor, performance, MT5 diagnostics, settings.
 - **Local SQLite persistence** — signals, evaluations, snapshots, metrics,
@@ -152,8 +153,8 @@ python scripts/build_windows.py
 Verified on every push:
 
 - `ruff check src tests scripts` — clean.
-- `mypy src` — clean (89 source files).
-- `pytest` — **124 passed, 2 skipped**. The GUI test module skips where Qt /
+- `mypy src` — clean (92 source files).
+- `pytest` — **151 passed, 2 skipped**. The GUI test module skips where Qt /
   `libGL` is unavailable, and the MT5 lifecycle test skips where no terminal is
   installed. Both run on the Windows CI runner.
 - CI — lint/type-check, Ubuntu tests with coverage, Windows tests (unit,
@@ -166,6 +167,12 @@ Not yet validated in this environment: a live MetaTrader 5 session (no terminal
 on the build host) and a code-signed release. See
 [docs/RELEASE_PROCESS.md](docs/RELEASE_PROCESS.md).
 
+**Latest independent audit:** [docs/FINAL_RELEASE_AUDIT.md](docs/FINAL_RELEASE_AUDIT.md)
+(2026-12-06). It re-verified the whole tree, fixed five HIGH findings — explicit
+first-observable-price expiry settlement, live outcome resolution, backtest/live
+history alignment, exponential-backoff reconnection, and Market Watch symbol
+subscription — and recommends **controlled beta**, not a production release.
+
 ## Documentation
 
 - [Architecture](docs/ARCHITECTURE.md)
@@ -177,6 +184,7 @@ on the build host) and a code-signed release. See
 - [User guide](docs/USER_GUIDE.md)
 - [Troubleshooting](docs/TROUBLESHOOTING.md)
 - [Release process](docs/RELEASE_PROCESS.md)
+- [Final release audit](docs/FINAL_RELEASE_AUDIT.md)
 - [Security](SECURITY.md)
 
 ## License
