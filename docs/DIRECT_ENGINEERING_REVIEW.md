@@ -11,7 +11,7 @@
 - PR #3 remains open and unmerged.
 - No tag or release was created by this review.
 - The production regime classifier and all signal thresholds remain unchanged.
-- Two additional implementation issues were found and addressed on the review branch:
+- Four additional implementation issues were found and addressed on the review branch:
   1. Strategy Monitor was presenting an arbitrary first-symbol result as the result for each strategy.
   2. Strategy-specific parameter dictionaries were applied by mutating one shared StrategyContext, permitting parameter leakage from one strategy evaluation into the next.
 3. Historical broker-DST season selection compared the UTC clock hour against broker wall-clock transition hours, creating one-hour misclassification windows around spring/autumn transitions.
@@ -77,12 +77,12 @@ The backtester accepted a tick history for expiry settlement but passed an empty
 
 **Correction on this branch:**
 - Filter supplied ticks to the requested symbol, sort once, then use `bisect_right` at each decision cutoff to obtain only ticks observable at that cutoff.
-- Pass the latest visible spread to the regime classifier and the latest 2,000 visible ticks to StrategyContext.
+- Apply the live tick validator before selecting the spread and passing the latest 2,000 valid visible ticks to StrategyContext.
 - When ticks are supplied, calculate `DataQuality` at the historical cutoff using the same tick age, candle age, and minimum-history rules as the live feed; pass its score to candidate validation.
 - Future ticks remain available to expiry settlement only; they cannot leak into the signal decision.
 - When no ticks are supplied, the backtester keeps its candle-count quality proxy and OHLC expiry approximation. That research mode is explicitly documented as **not** exact live-feed parity.
 
-**Test added:** supplies one tick exactly at the cutoff, another 30 seconds later, and a same-time tick for a different symbol; verifies that only the requested symbol's cutoff-visible tick and spread are used, the later/foreign ticks are excluded, and the same minimum-history quality penalty is applied.
+**Test added:** supplies one tick exactly at the cutoff, another 30 seconds later, and a same-time tick for a different symbol; verifies that only the requested symbol's cutoff-visible tick and spread are used, the later/foreign ticks are excluded, the invalid tick is discarded, and the same minimum-history quality penalty is applied.
 
 ## Strategy abstention and regime calibration
 
