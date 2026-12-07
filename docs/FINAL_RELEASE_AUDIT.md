@@ -3,6 +3,9 @@
 **Audit date:** 2026-12-06
 **Audited revision:** branch `arena/7ba5e8b9-production-grade-ai-assisted-f`, tip `f2dcbda`
 (23 commits ahead of `origin/main` = `abdc816`), PR #1 (open, mergeable).
+**Correction commits:** `d762856` (audit fixes + tests + docs), `31730a3` /
+`3afdecc` (temporary packaging-trigger validation and its revert). Final tip
+`3afdecc`.
 **Scope:** independent re-verification before merge/release. Green CI was **not**
 treated as evidence of correctness.
 **Method:** full source read of every `src/` module, the test suite, the scripts,
@@ -536,8 +539,12 @@ Commands run in the workspace unless noted.
 | New wiring tests | `pytest tests/unit/test_application_wiring.py` | 3 passed |
 | Clean clone (pre-audit) | `pytest -m "not gui" --cov` in `/tmp/bbfinal` at `e5a0ba8` | 124 passed, 2 skipped, TOTAL 65 % |
 | CI (pre-audit) | runs `47758761447` + `47758761406` (`e5a0ba8`), `47759652609` + `47759652620` (PR #1) | all success |
-| Packaging smoke | run `47758078764` | both jobs success, 64-bit PE validated |
-| Workflow YAML | `python -c "yaml.safe_load(...)"` for all 4 files | ok |
+| CI (post-fix) | runs `47767033803` + `47767033871` (`d762856`) | all success |
+| CI (final tip) | runs `47768442257` + `47768442301` (`3afdecc`) | all success |
+| Tests workflow | run `47767632299` (`d762856`): research regression + packaging smoke | both jobs success, 64-bit PE validated |
+| Packaging smoke (pre-audit) | run `47758078764` | both jobs success |
+| Workflow YAML | `yaml.safe_load(...)` for all 4 files | ok |
+| Release archive/provenance | local execution of the `release.yml` archive + provenance block | ZIP, `.sha256`, `provenance.json` produced |
 | Version gate | local execution of the release version check | exit 0 on match, exit 1 on mismatch |
 
 The 2 skips are `tests/gui/test_gui_imports.py` (no `libGL` on this host) and
