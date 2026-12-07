@@ -48,11 +48,14 @@ class MT5Page(QWidget):
         self._last_tick.setReadOnly(True)
         self._offset = QLineEdit()
         self._offset.setReadOnly(True)
+        self._offset_mode = QLineEdit()
+        self._offset_mode.setReadOnly(True)
         form.addRow("Terminal", self._terminal)
         form.addRow("Broker", self._broker)
         form.addRow("Server", self._server)
         form.addRow("Last tick (UTC)", self._last_tick)
         form.addRow("Server UTC offset", self._offset)
+        form.addRow("Offset mode / source", self._offset_mode)
         layout.addWidget(group)
 
         mapping_group = QGroupBox("Symbol mapping")
@@ -102,6 +105,9 @@ class MT5Page(QWidget):
             if connection.server_timezone_offset_hours is not None
             else "—"
         )
+        mode = connection.time_mode or "—"
+        source = connection.offset_source or "—"
+        self._offset_mode.setText(f"{mode} ({source})")
 
         snapshot = self._store.snapshot
         broker_symbols = snapshot.get("broker_symbols", {}) or {}

@@ -128,6 +128,8 @@ class ConnectionState:
     server: str | None = None
     account_login: str | None = None
     server_timezone_offset_hours: float | None = None
+    time_mode: str | None = None
+    offset_source: str | None = None
     accessible_symbols: tuple[str, ...] = ()
     missing_symbols: tuple[str, ...] = ()
     error: str | None = None

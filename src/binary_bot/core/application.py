@@ -183,6 +183,7 @@ class Application:
                 self.event_bus,
                 self.health,
                 on_recovered=self._on_recovered,
+                on_live_state=self._on_live_connection,
             )
             self._reconnect.start()
 
@@ -212,6 +213,18 @@ class Application:
         )
         self._scheduler.start()
         self.health.set("engine", True, "monitoring started", persistent=True)
+
+    def _on_live_connection(self, state) -> None:
+        """Refresh the cached connection state while the feed is live.
+
+        The GUI renders the MT5 page from the connection snapshot; without this it
+        would show the one-shot startup state forever (blank Last tick,
+        stale offset). Publishes no event: the feed is healthy, nothing else
+        should react.
+        """
+        with self._lock:
+            if self._running:
+                self._connection = state
 
     def _on_recovered(self) -> None:
         """Re-wire symbols/history after the reconnect manager restores the feed."""

@@ -41,7 +41,7 @@ class MomentumStrategy(Strategy):
         if len(context.candles) < self.min_candles:
             return self._neutral(context, f"insufficient candles ({len(context.candles)})")
         if not self.regime_suitable(context.regime):
-            return self._neutral(context, f"regime {context.regime} unsuitable")
+            return self._neutral(context, self.regime_unsuitable_reason(context))
 
         period = int(context.params.get("adx_period", 14))
         rsi_period = int(context.params.get("rsi_period", 14))

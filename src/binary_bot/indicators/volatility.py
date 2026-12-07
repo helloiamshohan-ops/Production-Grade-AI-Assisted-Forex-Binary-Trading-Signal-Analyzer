@@ -67,6 +67,7 @@ def classify_regime(
     realized_vol: float | None,
     trend_strength: float | None,
     spread_percent: float | None,
+    atr_percent: float | None = None,
 ) -> RegimeAssessment:
     """Classify conditions into a conservative regime label.
 
@@ -106,11 +107,17 @@ def classify_regime(
         elif trend_strength < 20.0 and regime == "ranging":
             reasons.append(f"ADX {trend_strength:.1f} (range)")
 
-    if spread_percent is not None and atr_value:
-        spread_ratio = spread_percent / (atr_value + 1e-12)
+    # Spread gate: both quantities must be in the same unit (percent of
+    # price). Comparing spread_percent (%) against atr_value (price) made the
+    # ratio enormous for every real instrument and forced "unsuitable" on
+    # essentially every evaluation with a live spread.
+    if spread_percent is not None and atr_percent is not None and atr_percent > 0:
+        spread_ratio = spread_percent / atr_percent
         if spread_ratio > 0.5:
             regime = "unsuitable"
-            reasons.append("spread too large relative to volatility")
+            reasons.append(
+                f"spread {spread_percent:.4f}% of price > 50% of ATR {atr_percent:.4f}%"
+            )
 
     if regime == "abnormal":
         reasons.append("abnormally volatile; directional signals unsafe")
@@ -147,7 +154,9 @@ def regime_from_candles(candles, *, atr_period: int = 14, spread: float | None =
     returns = np.diff(np.log(np.where(close > 0, close, np.nan)))
     realized = float(np.nanstd(returns[-20:])) if np.isfinite(returns[-20:]).sum() > 2 else None
     adx_value = float(mi.adx(high, low, close, atr_period)[-1])
-    spread_percent = (spread / close[-1] * 100.0) if spread else None
+    close_last = float(close[-1]) if len(close) else 0.0
+    spread_percent = (spread / close_last * 100.0) if spread and close_last else None
+    atr_percent = (atr_value / close_last * 100.0) if atr_value == atr_value and close_last else None
     return classify_regime(
         atr_value=atr_value,
         atr_ratio=atr_ratio,
@@ -155,4 +164,5 @@ def regime_from_candles(candles, *, atr_period: int = 14, spread: float | None =
         realized_vol=realized,
         trend_strength=adx_value,
         spread_percent=spread_percent,
+        atr_percent=atr_percent,
     )

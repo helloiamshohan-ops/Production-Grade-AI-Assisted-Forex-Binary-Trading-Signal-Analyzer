@@ -806,6 +806,8 @@ class MT5Connector(MarketDataSource):
             server=str(getattr(account, "server", "") or "") or None,
             account_login=str(getattr(account, "login", "") or "") or None,
             server_timezone_offset_hours=self._server_offset_hours,
+            time_mode=self._time_mode,
+            offset_source=self._offset_source,
             accessible_symbols=accessible,
             last_tick_time=last_tick,
             checked_at=utc_now(),
