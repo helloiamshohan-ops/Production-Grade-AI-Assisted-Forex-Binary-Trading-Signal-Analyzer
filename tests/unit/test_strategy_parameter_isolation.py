@@ -5,7 +5,6 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from binary_bot.core.event_bus import EventBus
-from binary_bot.data.types import Direction
 from binary_bot.strategies.base import Strategy, StrategyContext
 from binary_bot.strategies.strategy_manager import StrategyManager
 
