@@ -4,8 +4,8 @@
 **Audited revision:** branch `arena/7ba5e8b9-production-grade-ai-assisted-f`, tip `f2dcbda`
 (23 commits ahead of `origin/main` = `abdc816`), PR #1 (open, mergeable).
 **Correction commits:** `d762856` (audit fixes + tests + docs), `31730a3` /
-`3afdecc` (temporary packaging-trigger validation and its revert). Final tip
-`3afdecc`.
+`3afdecc` (temporary packaging-trigger validation and its revert), `3389f02`
+(evidence update). Final tip `3389f02`.
 **Scope:** independent re-verification before merge/release. Green CI was **not**
 treated as evidence of correctness.
 **Method:** full source read of every `src/` module, the test suite, the scripts,
@@ -541,6 +541,7 @@ Commands run in the workspace unless noted.
 | CI (pre-audit) | runs `47758761447` + `47758761406` (`e5a0ba8`), `47759652609` + `47759652620` (PR #1) | all success |
 | CI (post-fix) | runs `47767033803` + `47767033871` (`d762856`) | all success |
 | CI (final tip) | runs `47768442257` + `47768442301` (`3afdecc`) | all success |
+| PR #1 checks (final) | runs `47768936605` (CI) + `47768936620` (Security) at `3389f02` | 5/5 pass, PR CLEAN/MERGEABLE |
 | Tests workflow | run `47767632299` (`d762856`): research regression + packaging smoke | both jobs success, 64-bit PE validated |
 | Packaging smoke (pre-audit) | run `47758078764` | both jobs success |
 | Workflow YAML | `yaml.safe_load(...)` for all 4 files | ok |
