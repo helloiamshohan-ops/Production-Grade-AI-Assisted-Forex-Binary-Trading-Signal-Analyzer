@@ -14,6 +14,9 @@ python -m venv .venv
 pip install -e ".[dev,mt5]"
 ```
 
+`requirements.lock` holds the fully pinned dependency closure used for
+reproducible builds. Regenerate it with `pip install -e ".[dev]" && pip freeze`.
+
 On Linux/macOS, install `.[dev]` only; the MT5 package is Windows-only and the
 GUI needs `libGL` (present on Windows and most desktop Linux distributions).
 
