@@ -8,8 +8,6 @@ code. Bounded deques prevent unbounded memory growth.
 from __future__ import annotations
 
 import threading
-import time
-from datetime import timedelta
 
 from binary_bot.core.event_bus import EventBus
 from binary_bot.core.events import CandleCompleted, CandleStarted, ConnectionChanged, TickReceived
@@ -17,7 +15,7 @@ from binary_bot.data.data_validator import assess_quality, validate_tick
 from binary_bot.data.market_feed_observer import FeedObserver
 from binary_bot.data.mt5_connector import MarketDataSource
 from binary_bot.data.symbol_context import SymbolContext
-from binary_bot.data.types import Candle, ConnectionState, DataSourceStatus, SymbolInfo, Tick
+from binary_bot.data.types import ConnectionState, DataSourceStatus, SymbolInfo
 from binary_bot.utils.logging import get_logger
 from binary_bot.utils.time_utils import utc_now
 

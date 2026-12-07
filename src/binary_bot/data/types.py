@@ -17,7 +17,7 @@ class Direction(str, Enum):
     NEUTRAL = "NEUTRAL"
 
     @property
-    def opposite(self) -> "Direction":
+    def opposite(self) -> Direction:
         if self is Direction.CALL:
             return Direction.PUT
         if self is Direction.PUT:

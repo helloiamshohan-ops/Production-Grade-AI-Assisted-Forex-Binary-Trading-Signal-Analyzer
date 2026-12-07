@@ -12,10 +12,9 @@ No terminal is launched here. Launching is a separate, user-approved action.
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
-from typing import Any
 from pathlib import Path
+from typing import Any
 
 from binary_bot.config.defaults import DEFAULT_MT5_PATHS
 from binary_bot.core.exceptions import MT5NotInstalledError

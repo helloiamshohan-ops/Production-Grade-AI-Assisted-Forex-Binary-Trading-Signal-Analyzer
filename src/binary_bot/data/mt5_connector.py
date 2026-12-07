@@ -14,10 +14,15 @@ from __future__ import annotations
 import importlib
 import time
 from abc import ABC, abstractmethod
-from datetime import datetime, timedelta, timezone
+from contextlib import suppress
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from binary_bot.data.mt5_discovery import TERMINAL_EXE, discover_terminal, is_running, launch_terminal
+from binary_bot.data.mt5_discovery import (
+    discover_terminal,
+    is_running,
+    launch_terminal,
+)
 from binary_bot.data.types import Candle, ConnectionState, DataSourceStatus, SymbolInfo, Tick
 from binary_bot.utils.logging import get_logger
 from binary_bot.utils.time_utils import as_utc, utc_now
@@ -275,7 +280,7 @@ class MT5Connector(MarketDataSource):
         if raw is None:
             return None
         tick_time = self._server_to_utc(
-            datetime.fromtimestamp(float(raw.time), tz=timezone.utc)
+            datetime.fromtimestamp(float(raw.time), tz=UTC)
         )
         spread = float(getattr(raw, "ask", 0)) - float(getattr(raw, "bid", 0))
         return Tick(
@@ -304,7 +309,7 @@ class MT5Connector(MarketDataSource):
             return ticks
         for row in raw:
             server_time = self._server_to_utc(
-                datetime.fromtimestamp(float(row["time"]), tz=timezone.utc)
+                datetime.fromtimestamp(float(row["time"]), tz=UTC)
             )
             bid = float(row["bid"])
             ask = float(row["ask"])
@@ -359,7 +364,7 @@ class MT5Connector(MarketDataSource):
         candles: list[Candle] = []
         for row in raw:
             open_time = self._server_to_utc(
-                datetime.fromtimestamp(float(row["time"]), tz=timezone.utc)
+                datetime.fromtimestamp(float(row["time"]), tz=UTC)
             )
             spread_points = float(row["spread"]) if "spread" in names else 0.0
             candles.append(
@@ -425,20 +430,16 @@ class MT5Connector(MarketDataSource):
     def _server_to_utc(self, server_dt: datetime) -> datetime:
         """Convert a server-time datetime to UTC."""
         if server_dt.tzinfo is None:
-            server_dt = server_dt.replace(tzinfo=timezone.utc)
+            server_dt = server_dt.replace(tzinfo=UTC)
         return as_utc(server_dt - timedelta(hours=self._server_offset_hours))
 
     def _build_state(self, *, status: DataSourceStatus) -> ConnectionState:
         info = None
-        try:
+        with suppress(Exception):
             info = self._mt5.terminal_info() if self._mt5 is not None else None
-        except Exception:  # noqa: BLE001
-            pass
         account = None
-        try:
+        with suppress(Exception):
             account = self._mt5.account_info() if self._mt5 is not None else None
-        except Exception:  # noqa: BLE001
-            pass
         accessible = self._available_symbols() if status is DataSourceStatus.CONNECTED else ()
         last_tick: datetime | None = None
         if accessible:
