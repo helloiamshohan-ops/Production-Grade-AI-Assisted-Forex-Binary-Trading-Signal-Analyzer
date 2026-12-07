@@ -91,6 +91,14 @@ def test_backtest_uses_only_ticks_visible_at_cutoff_for_spread_gate(
         spread=0.0008,
         source="test",
     )
+    foreign_pair_tick = Tick(
+        symbol="GBPUSD",
+        time=cutoff,
+        bid=1.2500,
+        ask=1.2510,
+        spread=0.0010,
+        source="test",
+    )
 
     class CaptureManager:
         def __init__(self):
@@ -111,7 +119,7 @@ def test_backtest_uses_only_ticks_visible_at_cutoff_for_spread_gate(
     result = Backtester(settings, manager).run_symbol(
         "EURUSD",
         candles,
-        ticks=[future_tick, visible_tick],
+        ticks=[future_tick, foreign_pair_tick, visible_tick],
     )
 
     assert result.evaluated_candles > 0
@@ -120,3 +128,6 @@ def test_backtest_uses_only_ticks_visible_at_cutoff_for_spread_gate(
     assert first_context.ticks == [visible_tick]
     assert first_context.ticks[-1].time <= first_context.cutoff
     assert observed_spreads[0] == visible_tick.spread
+    assert first_context.data_quality is not None
+    assert first_context.data_quality.score == 0.6
+    assert first_context.data_quality.insufficient_history
