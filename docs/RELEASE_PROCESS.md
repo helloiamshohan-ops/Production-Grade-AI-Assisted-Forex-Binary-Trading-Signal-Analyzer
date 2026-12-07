@@ -18,16 +18,22 @@ Semantic versioning: `MAJOR.MINOR.PATCH` (e.g. `1.0.0`).
    - Update `README.md` if behaviour changed.
    - Update `RELEASE_NOTES.md`.
 4. **Build** (Windows runner)
-   - `python scripts/build_windows.py`
+   - `python scripts/build_windows.py --clean`
    - `python scripts/validate_release.py dist/BinaryBot.exe`
    - Confirm the EXE launches and the GUI renders.
 5. **Tag**
-   - Create a signed annotated tag `vX.Y.Z` on `main`.
+   - Create a signed annotated tag `vX.Y.Z` on `main`. The tag **must** equal
+     `v` + `binary_bot.__version__`; the release workflow fails otherwise.
 6. **Publish**
-   - Push the tag; the `Release` workflow builds, validates, and creates a
-     pre-release with `BinaryBot.exe`, the zip, and `provenance.txt`.
+   - Push the tag. CI runs on the tag, and the `Release` workflow re-runs the
+     tests, rebuilds with `--clean`, validates the EXE, and creates a release
+     with `BinaryBot.exe`, `BinaryBot-<version>-win64.zip`,
+     `BinaryBot-<version>.sha256` and `provenance.json`. Versions `0.x` are
+     published as pre-releases automatically.
 7. **Provenance**
-   - Record version, commit SHA, build timestamp, runner OS in the release.
+   - `provenance.json` records the artifact name, SHA-256, size, version, commit
+     SHA, build timestamp (UTC), runner OS and build tool. Verify the SHA-256 in
+     the release matches the downloaded file.
 8. **Final**
    - Verify the release assets, then mark it latest (or full release).
 

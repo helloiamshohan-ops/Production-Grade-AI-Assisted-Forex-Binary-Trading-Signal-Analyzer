@@ -107,8 +107,10 @@ class HistoryPage(QWidget):
         strategy = (
             None if self._strategy.currentIndex() == 0 else self._strategy.currentText()
         )
-        start = self._from.dateTime().toPython()
-        end = self._to.dateTime().toPython()
+        # The widgets show local wall-clock time; storage compares UTC instants.
+        # Convert before querying so the filter is correct on any UTC offset.
+        start = self._from.dateTime().toUTC().toPython()
+        end = self._to.dateTime().toUTC().toPython()
         try:
             records = repos.signals.list_signals(
                 pair=pair,

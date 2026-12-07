@@ -7,7 +7,36 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
-- Nothing yet. All 0.1.0 scope is listed below.
+- **Explicit expiry settlement** (`research/expiry.py`): a one-minute contract
+  is settled on the first valid observable price at or after the expiry
+  timestamp. Tick-based settlement when ticks are available; next-candle-open
+  for OHLC-only research; the legacy same-candle-close rule is retained as a
+  labelled approximation.
+- **Live outcome resolution** (`signals/outcomes.py`): expired signals are
+  settled from observed ticks and recorded in `signal_outcomes`, so the
+  Performance page can report realised results instead of "no outcomes".
+- **Connection supervision** (`data/reconnect.py`): exponential-backoff
+  reconnection with a retry cap, health/event transitions and a recovery
+  callback that re-subscribes symbols and re-warms history (FR-1.8).
+- **Market Watch subscription**: every resolved pair is subscribed at startup
+  and on recovery (audit finding MT5-1).
+
+### Fixed
+- **Backtest/live history alignment**: the backtester no longer grants itself
+  the candle that closes exactly at the entry boundary, which the live engine
+  cannot see at decision time.
+- **Release pipeline**: the publish job referenced a version output that was
+  never produced, and a `sed` step ran under PowerShell. The pipeline now
+  verifies the tag against the package version, builds with `--clean`, and
+  publishes via `gh` with a SHA-256 and `provenance.json`.
+- **History date filter**: the GUI date range is converted to UTC before
+  querying, so filtering is correct on any UTC offset.
+- `tests.yml` artifact upload now fails when the build produced no artifact;
+  tag pushes now trigger CI.
+
+### Audit
+- Independent release audit completed; see `docs/FINAL_RELEASE_AUDIT.md`.
+  Recommendation: **ready for controlled beta**, not a production release.
 
 ## [0.1.0] - 2026-12-06
 

@@ -17,16 +17,32 @@ performance claim is evidence-based. It does **not** prove future performance.
 
 For each candidate entry candle `i`:
 
-1. **Signal generation** uses only completed candles with open time
-   `< candles[i].time`.
+1. **Signal generation** uses only completed candles available when the live
+   engine decides. The live precompute runs *before* the boundary (default lead
+   3 s), so the candle that closes exactly at the boundary is still forming and
+   is excluded by default (`include_pre_boundary_candle=False`). The candle that
+   closed one minute earlier is the last one used.
 2. **Entry price** is the open of candle `i` — the first observable price of
-   the entry minute.
-3. **Expiry evaluation** uses the close of candle `i` (one minute later).
-4. **Outcome**: CALL wins if close > open; PUT wins if close < open; otherwise
-   tie.
+   the entry minute (or the first tick at/after that minute when a tick series
+   is supplied).
+3. **Expiry evaluation** uses the **first observable price at or after**
+   `candles[i].time + expiry_seconds`:
+   * with ticks: the first valid tick at/after the expiry timestamp
+     (`research.expiry.evaluate_tick_expiry`);
+   * with OHLC only: the open of candle `i + 1` (`mode="next_open"`), which is
+     the first observable price of the next minute.
+   The legacy `mode="same_close"` (close of candle `i`) is retained only to
+   reproduce older reports and is an approximation: the close is the last tick
+   *before* the expiry timestamp.
+4. **Outcome**: CALL wins if exit > entry; PUT wins if exit < entry; otherwise
+   tie (stake returned).
 
 The entry and exit are separate steps and can never be confused. No future
-candle is read.
+candle is read for the decision; the following candle is read only for the
+expiry price, which lies after the entry instant.
+
+`Backtester.run_symbol` accepts `ticks=`, `exit_price_mode=`,
+`include_pre_boundary_candle=` and `expiry_seconds=` so each choice is explicit.
 
 ## Methodology
 
@@ -60,8 +76,17 @@ still apply. The research report always states the assumed payout.
 
 ## Known limitations
 
+- With OHLC only, `next_open` is an approximation of the tick rule. The two can
+  disagree when price crosses the entry level in the final seconds of the entry
+  minute. Where ticks are available, prefer `evaluate_tick_expiry`.
+- Ties are void (stake returned). `win_rate` and `sample_size` exclude ties;
+  `expected_value_per_unit` assumes void ties. A tie does not break the
+  maximum-losing-streak count.
+- The live precompute reads live context state asynchronously, so the exact
+  history at a boundary can vary with scheduling. This is not look-ahead but it
+  is not perfectly reproducible.
 - A 1-minute candle outcome is a directional proxy, not a binary contract
-  settlement.
+  settlement on an external platform.
 - MT5 is the reference feed; the execution platform may differ in price and
   timing.
 - Short-horizon statistical edges decay and may be transaction-cost sensitive.

@@ -45,3 +45,4 @@ jobs:
         with:
           name: BinaryBot-win64
           path: dist/
+          if-no-files-found: error

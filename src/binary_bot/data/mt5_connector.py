@@ -62,6 +62,14 @@ class MarketDataSource(ABC):
         self, symbol: str, timeframe_minutes: int, count: int
     ) -> list[Candle]: ...
 
+    def select_symbol(self, symbol: str) -> bool:
+        """Best-effort Market Watch subscription for tick streaming.
+
+        The default is a no-op so alternative sources (synthetic, recording)
+        need no terminal. ``MT5Connector`` overrides it.
+        """
+        return True
+
 
 def _load_mt5() -> Any | None:
     """Import MetaTrader5, returning None when unavailable (non-Windows)."""

@@ -74,6 +74,18 @@ class SignalSuppressed:
 
 
 @dataclass(frozen=True, slots=True)
+class SignalResolved:
+    signal_id: str
+    symbol: str
+    direction: str
+    outcome: str  # win | loss | tie
+    entry_price: float | None
+    exit_price: float | None
+    resolved_at: datetime
+    mode: str = "tick"
+
+
+@dataclass(frozen=True, slots=True)
 class HealthChanged:
     component: str
     healthy: bool

@@ -221,6 +221,24 @@ class SignalRepository:
         )
         return row is not None
 
+    def list_expired_unresolved(
+        self, now: datetime, *, limit: int = 200
+    ) -> list[SignalRecord]:
+        """Published signals past expiry that still have no recorded outcome."""
+        rows = self._db.query(
+            """
+            SELECT s.* FROM signals s
+            LEFT JOIN signal_outcomes o ON o.signal_id = s.id
+            WHERE s.expiry_time_utc IS NOT NULL
+              AND s.expiry_time_utc <= ?
+              AND o.signal_id IS NULL
+            ORDER BY s.expiry_time_utc
+            LIMIT ?
+            """,
+            (_iso(now), int(limit)),
+        )
+        return [self._row_to_signal(row) for row in rows]
+
     def recent_candle_ids(self, pair: str, limit: int = 100) -> set[str]:
         rows = self._db.query(
             "SELECT DISTINCT candle_id FROM signals WHERE pair = ? ORDER BY candle_id DESC LIMIT ?",

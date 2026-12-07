@@ -21,6 +21,7 @@ from binary_bot.core.events import (
 )
 from binary_bot.data.market_feed import MarketFeed
 from binary_bot.data.mt5_connector import MarketDataSource, MT5Connector
+from binary_bot.data.reconnect import ReconnectManager
 from binary_bot.data.symbol_mapper import SymbolMapper
 from binary_bot.data.synthetic_feed import SyntheticDataSource
 from binary_bot.data.types import ConnectionState, DataSourceStatus
@@ -29,6 +30,7 @@ from binary_bot.monitoring.health import HealthMonitor
 from binary_bot.monitoring.metrics import MetricsRegistry
 from binary_bot.signals.deduplicator import Deduplicator
 from binary_bot.signals.generator import SignalGenerator
+from binary_bot.signals.outcomes import OutcomeResolver
 from binary_bot.signals.publisher import SignalPublisher
 from binary_bot.signals.validator import SignalValidator
 from binary_bot.storage.database import Database
@@ -55,6 +57,8 @@ class Application:
         self._manager: StrategyManager | None = None
         self._scheduler: CandleScheduler | None = None
         self._publisher: SignalPublisher | None = None
+        self._outcomes: OutcomeResolver | None = None
+        self._reconnect: ReconnectManager | None = None
         self._db: Database | None = None
         self._repos: RepositorySet | None = None
         self._symbol_mapper = SymbolMapper(settings.mt5.symbol_overrides)
@@ -143,43 +147,102 @@ class Application:
             )
             self.event_bus.subscribe(SignalSuppressed, self._on_suppressed)
             self.event_bus.subscribe(SignalPublished, self._on_published)
+            self.event_bus.subscribe(ConnectionChanged, self._on_connection_changed)
 
             if self._connection.status in {
                 DataSourceStatus.READY,
                 DataSourceStatus.CONNECTED,
                 DataSourceStatus.MARKET_CLOSED,
             }:
-                self._prepare_symbols()
-                self._feed = MarketFeed(self._source, self.settings, self.event_bus)
-                self._feed.start(self._symbol_infos, self._broker_symbols)  # type: ignore[arg-type]
-                self._warm_up()
-                self._scheduler = CandleScheduler(
-                    clock=self._clock(),
-                    symbols=self.settings.symbols,
-                    state_provider=lambda symbol: self._feed.context(symbol) if self._feed else None,
-                    precompute=self._precompute,
-                    publish=self._publish,
-                    event_bus=self.event_bus,
-                    precompute_lead=timedelta(seconds=3.0),
-                    max_publication_latency=timedelta(
-                        seconds=self.settings.signals.max_publication_latency_seconds
-                    ),
-                )
-                self._scheduler.start()
-                self.health.set("engine", True, "monitoring started")
+                self._start_engine()
             else:
                 self.health.set("engine", False, f"data source {self._connection.status.value}")
+
+            self._outcomes = OutcomeResolver(
+                self._repos,
+                self.event_bus,
+                lambda symbol: self._feed.context(symbol) if self._feed else None,
+            )
+            self._outcomes.start()
+            self._reconnect = ReconnectManager(
+                self.settings,
+                self._source,
+                self.event_bus,
+                self.health,
+                on_recovered=self._on_recovered,
+            )
+            self._reconnect.start()
 
             self._running = True
             self.event_bus.publish(HealthChanged("application", True, "started"))
             log.info("Application started (source=%s)", self.settings.data_source.source)
             return self._connection
 
+    def _start_engine(self) -> None:
+        """Wire symbols, readers, warm-up history and the candle scheduler."""
+        assert self._source is not None
+        self._prepare_symbols()
+        self._feed = MarketFeed(self._source, self.settings, self.event_bus)
+        self._feed.start(self._symbol_infos, self._broker_symbols)  # type: ignore[arg-type]
+        self._warm_up()
+        self._scheduler = CandleScheduler(
+            clock=self._clock(),
+            symbols=self.settings.symbols,
+            state_provider=lambda symbol: self._feed.context(symbol) if self._feed else None,
+            precompute=self._precompute,
+            publish=self._publish,
+            event_bus=self.event_bus,
+            precompute_lead=timedelta(seconds=3.0),
+            max_publication_latency=timedelta(
+                seconds=self.settings.signals.max_publication_latency_seconds
+            ),
+        )
+        self._scheduler.start()
+        self.health.set("engine", True, "monitoring started")
+
+    def _on_recovered(self) -> None:
+        """Re-wire symbols/history after the reconnect manager restores the feed."""
+        with self._lock:
+            if not self._running:
+                return
+            try:
+                self._connection = self._source.connection_state() if self._source else None
+                if self._feed is None:
+                    if self._connection is not None and self._connection.status in {
+                        DataSourceStatus.READY,
+                        DataSourceStatus.CONNECTED,
+                        DataSourceStatus.MARKET_CLOSED,
+                    }:
+                        self._start_engine()
+                else:
+                    self._prepare_symbols()
+                    self._warm_up()
+            except Exception:  # noqa: BLE001
+                log.exception("Post-reconnect recovery failed")
+
+    def _on_connection_changed(self, event: ConnectionChanged) -> None:
+        self._connection = event.state
+        self.health.from_connection(event.state)
+
     def stop(self) -> None:
         with self._lock:
             if not self._running:
                 return
             log.info("Application stopping")
+            # Stand down first so a reconnect callback cannot restart the engine
+            # while it is being torn down.
+            self._running = False
+            reconnect = self._reconnect
+            outcomes = self._outcomes
+            self._reconnect = None
+            self._outcomes = None
+
+        if reconnect is not None:
+            reconnect.stop()
+        if outcomes is not None:
+            outcomes.stop()
+
+        with self._lock:
             if self._scheduler is not None:
                 self._scheduler.stop()
             if self._feed is not None:
@@ -191,9 +254,13 @@ class Application:
                     self._db.trim(self.settings.storage.retain_days)
             except Exception:  # noqa: BLE001
                 log.exception("Retention trim failed")
-            self._running = False
             self.event_bus.publish(HealthChanged("application", False, "stopped"))
             log.info("Application stopped")
+
+        if reconnect is not None:
+            reconnect.join(timeout=5.0)
+        if outcomes is not None:
+            outcomes.join(timeout=5.0)
 
     # -- internals ----------------------------------------------------------- #
     def _clock(self):
@@ -241,6 +308,21 @@ class Application:
             if canonical in resolved:
                 info.broker_symbol = resolved[canonical]
                 self._symbol_infos[canonical] = info
+        # Subscribe each resolved pair to tick streaming. Without this MT5 may
+        # not deliver ticks for symbols absent from Market Watch.
+        selected = 0
+        for broker in resolved.values():
+            try:
+                if self._source.select_symbol(broker):
+                    selected += 1
+            except Exception:  # noqa: BLE001
+                log.exception("symbol_select failed for %s", broker)
+        if selected < len(resolved):
+            self.diagnostics.record(
+                "symbols",
+                f"subscribed {selected}/{len(resolved)} pairs to tick streaming",
+            )
+
         missing = self._symbol_mapper.unresolved
         if missing:
             self.diagnostics.record(

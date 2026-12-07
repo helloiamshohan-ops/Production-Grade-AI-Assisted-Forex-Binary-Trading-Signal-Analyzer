@@ -77,6 +77,8 @@ operations only.
 | Per-symbol analysis | strategy manager | One worker per symbol (5 total) |
 | Candle scheduler | synchronization | Boundary detection and pre-calculation trigger |
 | Signal publisher | signals | Dedup, persistence, publication event |
+| Reconnect monitor | data.reconnect | Supervises the source, exponential-backoff reconnect, recovery callback |
+| Outcome resolver | signals.outcomes | Settles expired signals from the first observable tick at/after expiry |
 | Research/backtest | on demand | Long-running, cancellable |
 
 Cross-thread communication uses `queue.Queue` with bounded sizes and immutable
@@ -160,6 +162,13 @@ portability.
 
 - MT5: exponential backoff with jitter, capped retries, health monitoring,
   historical resynchronisation, idempotent event ingestion.
+  `data/reconnect.py::ReconnectManager` supervises `connection_state()` and
+  re-initialises the source on failure; on recovery it re-subscribes symbols,
+  re-warms history and starts the engine if it never started.
+- Outcomes: `signals/outcomes.py::OutcomeResolver` settles each expired signal
+  from the first valid tick at/after its expiry and records the result. A signal
+  with no observable settlement price stays unresolved and is retried — it is
+  never guessed.
 - Database: WAL, busy timeout, transactional writes, integrity check on start.
 - GUI: workers are isolated; a worker exception surfaces in the diagnostics
   panel and never blocks the Qt event loop.
