@@ -69,5 +69,11 @@ jobs:
         run: pip install -e ".[dev,mt5]"
       - name: Environment check
         run: python scripts/environment_check.py
-      - name: Run tests (including GUI)
-        run: pytest
+      - name: Unit tests
+        run: pytest tests/unit -q
+      - name: Strategy and research tests
+        run: pytest tests/strategies tests/research -q
+      - name: Integration tests
+        run: pytest tests/integration -q
+      - name: GUI tests
+        run: pytest tests/gui -q
