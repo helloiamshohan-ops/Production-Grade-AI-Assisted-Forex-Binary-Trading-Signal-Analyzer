@@ -73,6 +73,15 @@ class ReconnectManager(threading.Thread):
         if state.is_live_data:
             self._attempts = 0
             self._delay = float(self._settings.mt5.reconnect_initial_delay)
+            # Keep the mt5 component fresh so the aggregate health does not
+            # decay to "stale" merely because nothing published an event.
+            self._health.set(
+                "mt5",
+                True,
+                state.status.value,
+                last_tick=state.last_tick_time.isoformat() if state.last_tick_time else None,
+                offset_h=state.server_timezone_offset_hours,
+            )
             return self._poll_interval
 
         self._bus.publish(ConnectionChanged(state))

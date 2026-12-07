@@ -81,8 +81,11 @@ class PairCard(QFrame):
         )
 
         results = data.get("strategy_results", {}) or {}
-        active = sum(1 for item in results.values() if item.get("passed"))
-        self._strategies.setText(f"{active}/{len(results)} active")
+        if results:
+            active = sum(1 for item in results.values() if item.get("passed"))
+            self._strategies.setText(f"{active}/{len(results)} active")
+        else:
+            self._strategies.setText("no evaluation yet")
 
         quality = data.get("quality")
         if quality is not None:

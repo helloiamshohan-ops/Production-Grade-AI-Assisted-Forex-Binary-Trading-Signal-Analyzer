@@ -145,6 +145,21 @@ class Dashboard(QWidget):
             "health: ok" if healthy else "health: degraded",
             "ok" if healthy else "warning",
         )
+        if healthy:
+            self._health.setToolTip("All health checks passing")
+        else:
+            components = health.get("components", {}) or {}
+            stale = set(health.get("stale", []) or [])
+            problems = []
+            for name, component in components.items():
+                if not component.get("healthy"):
+                    problems.append(f"{name}: {component.get('message', 'unhealthy')}")
+                elif name in stale:
+                    problems.append(f"{name}: stale (last update > 15s ago)")
+            tooltip = "Unhealthy/stale components — " + "; ".join(problems) if problems else (
+                "Health degraded (details unavailable)"
+            )
+            self._health.setToolTip(tooltip)
 
         current_index = self._tabs.currentIndex()
         widget = self._tabs.widget(current_index)

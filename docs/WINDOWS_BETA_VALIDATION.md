@@ -239,6 +239,60 @@ With MT5 running and the market open:
       card reports it (`stale_data` / quality below threshold) and **no signal
       is published** for that pair. That is correct behaviour, not a bug.
 
+### 6.1 Timestamp forensics (added for the v0.1.0-beta.1 defect)
+
+Every tick is logged as one structured line on the `data.tick_diagnostics`
+logger (visible in the console and in `%LOCALAPPDATA%\BinaryBot\logs\binary_bot.log`).
+Watch it live with:
+
+```powershell
+Get-Content "$env:LOCALAPPDATA\BinaryBot\logs\binary_bot.log" -Wait |
+  Select-String "tick_diag"
+```
+
+Example for a UTC+3 broker (e.g. most MetaQuotes servers in Europe):
+
+```
+... | data.tick_diagnostics | tick_diag symbol=EURUSD raw_time=1765053600 raw_time_msc=1765053600123 time_mode=server-clock offset_h=+3.00 interpreted_utc=2026-12-06T09:00:00.123+00:00 local_display=2026-12-06T15:00:00.123+06:00 now_utc=2026-12-06T09:00:00.200+00:00 age_ms=77 future_diff_ms=-77 result=accepted reason=-
+```
+
+Read it left to right: `raw_time`/`raw_time_msc` are the exact epochs the
+terminal returned; `time_mode`/`offset_h` are what the connector concluded
+(`server-clock` = broker wall clock carried as a Unix epoch, corrected by the
+detected offset; `native-utc` = terminal reports true UTC epochs);
+`interpreted_utc` is the internal UTC instant everything (validation, candles,
+strategies) uses; `local_display` is the Windows local wall clock, display
+only; `age_ms`/`future_diff_ms` are signed millisecond deltas vs `now_utc`;
+`result` is `accepted` or `rejected` with the validator's `reason`.
+
+- [ ] The five pairs log `result=accepted` ticks with `age_ms` in the hundreds
+      to few-thousand range during liquid hours.
+- [ ] `time_mode=server-clock` with a whole/half/quarter-hour `offset_h`
+      (e.g. `+2.00`, `+3.00`) — most forex brokers. The startup log must show
+      `Detected MT5 broker server clock` or `offset pinned by config`.
+- [ ] Any line with `result=rejected` — note the `symbol`, `reason` and the
+      surrounding `Detected ...` / `re-detected` warnings, and attach them to
+      the issue. Do not "fix" it by deleting logs.
+- [ ] If your broker is US-based (server clock **behind** UTC, e.g. UTC-5) or
+      you launched while the market was closed (no tick to measure), the
+      connector deliberately stays in `native-utc` and ticks look stale by
+      hours. Pin the offset in `%LOCALAPPDATA%\BinaryBot\config\config.toml`:
+      ```toml
+      [mt5]
+      server_utc_offset_hours = -5.0   # your broker's offset; +2.0 / +3.0 typical
+      ```
+      Restart and re-check. Do **not** work around it by expecting
+      freshness warnings to disappear on their own.
+- [ ] To silence the per-tick line: `tick_diagnostics = false` under `[mt5]`.
+- [ ] Timestamps everywhere in the UI (cards, MT5 page, History, beta log) are
+      shown in Windows local time; stored values are UTC. Spot-check: open the
+      History page and confirm `Signal time` matches your local wall clock.
+
+**Report back:** the exact `tick_diag` lines for all five pairs, the startup
+`Detected MT5 ...` / `offset ...` lines, and the broker + server names from
+the MT5 page. These one-line diagnostics are the evidence for whether the fix
+holds on your machine — unit tests alone cannot establish it.
+
 ---
 
 ## 7. M1 candle synchronisation and publication latency

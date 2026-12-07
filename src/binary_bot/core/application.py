@@ -129,10 +129,10 @@ class Application:
                 busy_timeout_ms=self.settings.storage.busy_timeout_ms,
             )
             if not self._db.integrity_check():
-                self.health.set("database", False, "integrity check failed")
+                self.health.set("database", False, "integrity check failed", persistent=True)
                 raise RuntimeError("database integrity check failed")
             self._repos = RepositorySet(self._db)
-            self.health.set("database", True, "connected", schema=self._db.schema_version())
+            self.health.set("database", True, "connected", persistent=True, schema=self._db.schema_version())
             self._beta = BetaSignalLogger(
                 self._repos,
                 source="synthetic" if self.settings.is_synthetic else "mt5",
@@ -169,7 +169,7 @@ class Application:
             }:
                 self._start_engine()
             else:
-                self.health.set("engine", False, f"data source {self._connection.status.value}")
+                self.health.set("engine", False, f"data source {self._connection.status.value}", persistent=True)
 
             self._outcomes = OutcomeResolver(
                 self._repos,
@@ -211,7 +211,7 @@ class Application:
             ),
         )
         self._scheduler.start()
-        self.health.set("engine", True, "monitoring started")
+        self.health.set("engine", True, "monitoring started", persistent=True)
 
     def _on_recovered(self) -> None:
         """Re-wire symbols/history after the reconnect manager restores the feed."""
@@ -341,9 +341,9 @@ class Application:
             self.diagnostics.record(
                 "symbols", f"unresolved symbols: {', '.join(missing)}"
             )
-            self.health.set("symbols", False, f"missing: {', '.join(missing)}")
+            self.health.set("symbols", False, f"missing: {', '.join(missing)}", persistent=True)
         else:
-            self.health.set("symbols", True, f"{len(resolved)} pairs mapped")
+            self.health.set("symbols", True, f"{len(resolved)} pairs mapped", persistent=True)
 
     def _warm_up(self) -> None:
         if self._feed is None:

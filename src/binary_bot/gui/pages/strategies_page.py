@@ -37,7 +37,11 @@ class StrategiesPage(QWidget):
         layout.setContentsMargins(12, 12, 12, 12)
         self._table = QTableWidget(len(STRATEGY_NAMES), len(self._columns), self)
         self._table.setHorizontalHeaderLabels(self._columns)
-        self._table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        header = self._table.horizontalHeader()
+        header.setMinimumSectionSize(56)
+        for column in range(len(self._columns) - 1):
+            header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(len(self._columns) - 1, QHeaderView.ResizeMode.Stretch)
         self._table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self._table.setAlternatingRowColors(True)
         layout.addWidget(self._table)
