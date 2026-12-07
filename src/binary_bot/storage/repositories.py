@@ -798,6 +798,56 @@ class SignalEventRepository:
         )
         return [row["source"] for row in rows]
 
+    def export_rows(
+        self,
+        *,
+        pair: str | None = None,
+        status: str | None = None,
+        source: str | None = None,
+        start: datetime | None = None,
+        end: datetime | None = None,
+        limit: int = 100000,
+    ) -> list[dict[str, Any]]:
+        """Return beta events as flat dictionaries for CSV/JSON export."""
+        return [self._event_to_dict(event) for event in self.list_events(
+            pair=pair,
+            status=status,
+            source=source,
+            start=start,
+            end=end,
+            limit=limit,
+        )]
+
+    @staticmethod
+    def _event_to_dict(event: SignalEventRecord) -> dict[str, Any]:
+        return {
+            "id": event.id,
+            "pair": event.pair,
+            "candle_id": event.candle_id,
+            "boundary_utc": _iso(event.boundary),
+            "cutoff_utc": _iso(event.cutoff),
+            "status": event.status,
+            "source": event.source,
+            "created_at": _iso(event.created_at),
+            "direction": event.direction,
+            "strength": event.strength,
+            "confidence": event.confidence,
+            "regime": event.regime,
+            "data_quality": event.data_quality,
+            "reason": event.reason,
+            "triggered_strategy": event.triggered_strategy,
+            "supporting_strategies": list(event.supporting_strategies),
+            "publication_latency_ms": event.publication_latency_ms,
+            "signal_id": event.signal_id,
+            "entry_price": event.entry_price,
+            "entry_time_utc": _iso(event.entry_time),
+            "expiry_time_utc": _iso(event.expiry_time),
+            "exit_price": event.exit_price,
+            "exit_time_utc": _iso(event.exit_time),
+            "resolved_at_utc": _iso(event.resolved_at),
+            "outcome": event.outcome,
+        }
+
     @staticmethod
     def _row_to_event(row: sqlite3.Row) -> SignalEventRecord:
         return SignalEventRecord(

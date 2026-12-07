@@ -153,8 +153,8 @@ python scripts/build_windows.py
 Verified on every push:
 
 - `ruff check src tests scripts` — clean.
-- `mypy src` — clean (92 source files).
-- `pytest` — **151 passed, 2 skipped**. The GUI test module skips where Qt /
+- `mypy src` — clean (94 source files).
+- `pytest` — **182 passed, 2 skipped**. The GUI test module skips where Qt /
   `libGL` is unavailable, and the MT5 lifecycle test skips where no terminal is
   installed. Both run on the Windows CI runner.
 - CI — lint/type-check, Ubuntu tests with coverage, Windows tests (unit,
@@ -173,6 +173,13 @@ first-observable-price expiry settlement, live outcome resolution, backtest/live
 history alignment, exponential-backoff reconnection, and Market Watch symbol
 subscription — and recommends **controlled beta**, not a production release.
 
+**Controlled beta:** [docs/WINDOWS_BETA_VALIDATION.md](docs/WINDOWS_BETA_VALIDATION.md)
+is the live-terminal validation runbook; [docs/BETA_EXIT_CRITERIA.md](docs/BETA_EXIT_CRITERIA.md)
+defines the four-track, human-sign-off conditions for even *considering*
+production. Live MT5 data and synthetic fixtures are kept distinct everywhere,
+and strategy performance results are reported per source with Wilson 95%
+intervals — never pooled, never extrapolated.
+
 ## Documentation
 
 - [Architecture](docs/ARCHITECTURE.md)
@@ -185,6 +192,8 @@ subscription — and recommends **controlled beta**, not a production release.
 - [Troubleshooting](docs/TROUBLESHOOTING.md)
 - [Release process](docs/RELEASE_PROCESS.md)
 - [Final release audit](docs/FINAL_RELEASE_AUDIT.md)
+- [Windows beta validation](docs/WINDOWS_BETA_VALIDATION.md)
+- [Beta exit criteria](docs/BETA_EXIT_CRITERIA.md)
 - [Security](SECURITY.md)
 
 ## License

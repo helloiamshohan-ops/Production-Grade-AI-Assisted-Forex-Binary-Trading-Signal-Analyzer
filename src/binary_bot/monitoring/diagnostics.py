@@ -16,6 +16,35 @@ from binary_bot.utils.time_utils import utc_now
 log = get_logger("monitoring.diagnostics", "app")
 
 
+def _recent_connections(repositories: object) -> list[dict[str, object]]:
+    """Flatten recent connection events; empty if the repository is absent."""
+    getter = getattr(repositories, "connection_events", None)
+    if getter is None or not hasattr(getter, "recent"):
+        return []
+    rows: list[dict[str, object]] = []
+    for record in getter.recent(limit=200):  # type: ignore[attr-defined]
+        rows.append(
+            {
+                "event": record.event,
+                "created_at": record.created_at.isoformat(),
+                "detail": record.detail,
+            }
+        )
+    return rows
+
+
+def _beta_events_by_source(repositories: object) -> dict[str, object]:
+    """Return recent beta events grouped by source — never pooled."""
+    events = getattr(repositories, "events", None)
+    if events is None or not hasattr(events, "export_rows"):
+        return {"sources": [], "events_by_source": {}}
+    sources = list(events.distinct_sources())  # type: ignore[attr-defined]
+    grouped: dict[str, object] = {}
+    for source in sources:
+        grouped[source] = events.export_rows(source=source, limit=5000)  # type: ignore[attr-defined]
+    return {"sources": sources, "events_by_source": grouped}
+
+
 @dataclass(slots=True)
 class DiagnosticEntry:
     category: str
@@ -57,12 +86,26 @@ class DiagnosticsCollector:
             entries = [e for e in entries if e.category == category]
         return entries[-limit:]
 
-    def export(self, destination: Path | None = None) -> Path:
+    def export(
+        self,
+        destination: Path | None = None,
+        *,
+        repositories: object | None = None,
+        beta_rows: bool = True,
+    ) -> Path:
+        """Write a diagnostic bundle (JSON).
+
+        Includes the in-memory suppression/diagnostic entries plus, when
+        ``repositories`` is supplied, the recent connection events and the
+        controlled-beta event log. The beta rows are always included **per
+        source** and never pooled into a single combined statistic; the payload
+        records each source separately.
+        """
         path = destination or (get_diagnostics_dir() / f"diagnostics_{utc_now():%Y%m%dT%H%M%SZ}.json")
         path.parent.mkdir(parents=True, exist_ok=True)
         with self._lock:
             entries = list(self._entries)
-        payload = {
+        payload: dict[str, object] = {
             "generated_at": utc_now().isoformat(),
             "entries": [
                 {
@@ -74,6 +117,10 @@ class DiagnosticsCollector:
                 for e in entries
             ],
         }
+        if repositories is not None:
+            payload["connection_events"] = _recent_connections(repositories)
+            if beta_rows:
+                payload["beta_events_by_source"] = _beta_events_by_source(repositories)
         path.write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")
         log.info("Diagnostics exported to %s", path)
         return path

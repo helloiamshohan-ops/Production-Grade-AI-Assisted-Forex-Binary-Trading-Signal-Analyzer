@@ -38,6 +38,31 @@ All notable changes to this project are documented here. The format follows
 - Independent release audit completed; see `docs/FINAL_RELEASE_AUDIT.md`.
   Recommendation: **ready for controlled beta**, not a production release.
 
+### Added — controlled beta
+- **Controlled-beta event log** (schema v2: `signal_events`,
+  `strategy_evaluation_events`): every eligible candidate, every rejection and
+  suppression with reason, per-strategy evaluations, regime, data quality,
+  candle timestamps, publication latency, entry/expiry reference prices and
+  resolved/unresolved outcomes. Rows are tagged by source (`mt5` vs `synthetic`)
+  and the two are never pooled.
+- **Performance report** (`scripts/performance_report.py`): single-source
+  report with total/resolved/pending, CALL/PUT split, pair/strategy/regime
+  slices, win rate (ties excluded) with Wilson 95% CI, break-even at the
+  assumed payout, EV per unit. No profitability claim is made.
+- **Diagnostics bundle** now includes recent connection events and the beta
+  event log grouped by source.
+- **Docs:** `docs/WINDOWS_BETA_VALIDATION.md` (live Windows validation
+  runbook), `docs/BETA_EXIT_CRITERIA.md` (human-sign-off exit gate);
+  `docs/FINAL_RELEASE_AUDIT.md` gained a post-audit addendum.
+- **Stability tests:** `tests/integration/test_beta_stability.py` — five-pair
+  monitoring run, snapshot poll budget, missing/delayed ticks, duplicate
+  boundary events, backup/restore round-trip, corruption refusal, reconnect
+  recovery, graceful shutdown.
+
+### Fixed — controlled beta
+- Database opening/pragma failures now raise a consistent `DatabaseError`
+  instead of a raw `sqlite3` exception.
+
 ## [0.1.0] - 2026-12-06
 
 First production release. Signal-only Forex binary-options research analyzer.

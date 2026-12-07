@@ -37,6 +37,16 @@ The executable is **unsigned**; Windows SmartScreen may warn. Choose "More info
   that fail validation are disabled or labelled research-only.
 - Live-market validation requires a real MT5 terminal and a live session.
 
+## Controlled beta status
+
+0.1.0 is a **controlled beta**. Before any consideration of production use, the
+live-terminal validation in `docs/WINDOWS_BETA_VALIDATION.md` must be executed
+and the gates in `docs/BETA_EXIT_CRITERIA.md` must be met with written sign-off.
+Strategy performance results are reported per data source (`mt5` vs synthetic
+fixtures) with Wilson 95% intervals and a stated break-even rate at the assumed
+payout. No result shown by the app or in the beta report is a forecast of
+future performance, and nothing in this release implies an edge or profit.
+
 ## Verification
 
 See `provenance.txt` for build commit, timestamp, and runner. Tests run in CI

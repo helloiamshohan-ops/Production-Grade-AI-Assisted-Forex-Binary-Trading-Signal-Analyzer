@@ -598,3 +598,44 @@ and is reasonable once the user accepts that the branch has not been validated
 against a live terminal. It must **not** be accompanied by a production release
 or any performance claim. The honest status of `main` after merge is:
 *signal-only software, CI-green, live-market-unvalidated.*
+
+---
+
+## Addendum — post-audit controlled-beta work (2026-12-06, tip `cd060ff` and later)
+
+The audit recommendation above was written at `f2dcbda`. The following work has
+landed since, still on PR #1, all CI-gated:
+
+* Controlled-beta event log (`storage/migrations.py` v2 → `signal_events` +
+  `strategy_evaluation_events`; `storage/models.py`; `storage/repositories.py`):
+  every eligible candidate, every rejection/suppression with reason, per-strategy
+  evaluation results, regime, data quality, candle timestamps, publication
+  latency, entry/expiry reference prices, resolved and unresolved outcomes.
+  `source` (`mt5` vs `synthetic`) is recorded per row and the report tool
+  enforces single-source reporting.
+* Live outcome resolution mirrors into the beta log (`signals/outcomes.py`);
+  unresolved signals stay `UNRESOLVED` — never guessed.
+* Controlled-beta performance report (`monitoring/performance_report.py`,
+  `scripts/performance_report.py`): total/resolved/pending, CALL/PUT split,
+  pair/strategy/regime slices, win rate (ties excluded) with Wilson 95% CI,
+  break-even at the assumed payout, EV per unit, no profitability banner.
+  Synthetic and live results are never pooled.
+* Diagnostics export now embeds recent connection events and the beta event log
+  **grouped by source** (`monitoring/diagnostics.py`).
+* Database layer hardening: opening/pragma failures now raise a consistent
+  `DatabaseError` instead of a raw `sqlite3` exception.
+* New runbook and gate documents: `docs/WINDOWS_BETA_VALIDATION.md` (the live
+  checklist operationalised on Windows), `docs/BETA_EXIT_CRITERIA.md` (the
+  four-track, human-sign-off exit gate), plus a beta stability test module
+  (`tests/integration/test_beta_stability.py`, 12 tests: five-pair long run,
+  snapshot poll budget, missing/delayed ticks, duplicate boundary events,
+  backup/restore round-trip, corruption refusal, reconnect recovery, graceful
+  shutdown with pending outcomes).
+* Gates at the beta tip: `ruff` clean; `mypy src` clean (94 files);
+  full `pytest` **182 passed, 2 skipped** (GUI skip: no Qt/libGL; MT5
+  lifecycle skip: Windows-only).
+
+None of this changes the live-market status: the §10 limitations still apply.
+The PR remains a controlled-beta candidate — not a production release, not a
+performance claim — until `docs/WINDOWS_BETA_VALIDATION.md` is executed on a
+real terminal and `docs/BETA_EXIT_CRITERIA.md` is satisfied with sign-off.

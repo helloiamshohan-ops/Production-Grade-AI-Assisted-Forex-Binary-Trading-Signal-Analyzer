@@ -457,7 +457,7 @@ class Application:
 
     # -- maintenance --------------------------------------------------------- #
     def export_diagnostics(self, destination: Path | None = None) -> Path:
-        return self.diagnostics.export(destination)
+        return self.diagnostics.export(destination, repositories=self._repos)
 
     def backup_database(self) -> Path:
         if self._db is None:
