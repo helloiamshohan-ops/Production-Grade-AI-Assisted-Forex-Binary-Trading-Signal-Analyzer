@@ -14,6 +14,7 @@
 - Two additional implementation issues were found and addressed on the review branch:
   1. Strategy Monitor was presenting an arbitrary first-symbol result as the result for each strategy.
   2. Strategy-specific parameter dictionaries were applied by mutating one shared StrategyContext, permitting parameter leakage from one strategy evaluation into the next.
+3. Historical broker-DST season selection compared the UTC clock hour against broker wall-clock transition hours, creating one-hour misclassification windows around spring/autumn transitions.
 - CI and Windows GUI validation for this follow-up branch are pending. No production merge or beta.2 release is authorized by this report.
 
 ## Finding 1 — Strategy Monitor conflated symbol results
@@ -52,6 +53,20 @@ The old evaluation loop merged each strategy's parameters into `context.params` 
 **Test added:**
 - Three probe strategies with overlapping and unique parameter names verify that each sees only base parameters plus its own configured overrides.
 
+## Finding 3 — Historical DST season anchor mixed UTC and broker wall time
+
+**Severity:** MEDIUM (historical timestamp integrity at DST boundaries)  
+**Location:** `src/binary_bot/utils/dst_history.py`
+
+The connector supplies an aware UTC `now` to the history converter. The old implementation passed that instant to `_is_summer_day`, which interprets its argument as a broker wall-clock label. This mixes two time domains and can derive the wrong winter offset near the DST switch. For example, a U.S. Eastern broker at 06:30 UTC on the spring transition Sunday is still on UTC−5 until 07:00 UTC, but comparing the UTC hour (`06`) to the broker's 02:00 wall-clock rule incorrectly identifies summer time. A wrong winter offset then shifts historical rows in the other seasonal segment by one hour.
+
+**Correction on this branch:**
+- Current season is now derived from UTC transition instants (EU: 01:00 UTC; U.S. Eastern: 07:00 UTC spring, 06:00 UTC autumn).
+- Individual historical rows are still classified from their broker wall-clock labels, using the derived winter offset.
+- If no `now` is supplied, the converter estimates a UTC anchor by subtracting the trusted current offset from the newest broker-wall epoch.
+
+**Tests added:** EU spring boundary and U.S. spring/autumn boundaries explicitly check pre/post-transition UTC instants.
+
 ## Strategy abstention and regime calibration
 
 The five strategy implementations explicitly reject `volatility_contraction`. That behavior is consistent with the current documented design; it is not appropriate to manufacture a candidate or lower strategy thresholds just to generate a signal.
@@ -87,7 +102,7 @@ The user's supplied suppression log lines show a per-pair, per-minute `no candid
 ## Verification status
 
 At the time this report was created:
-- The follow-up unit and GUI regression tests have been added.
+- The follow-up unit and GUI regression tests have been added, including DST transition-boundary regressions.
 - GitHub Actions CI for the follow-up branch has not yet completed.
 - Windows visual/DPI testing of the new per-pair 25-row Strategy Monitor is pending.
 - No live-market profitability or accuracy claim is supported.
