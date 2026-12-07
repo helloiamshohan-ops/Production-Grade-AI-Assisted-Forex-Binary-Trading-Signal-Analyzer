@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 
 from binary_bot.config.defaults import CANDLE_MAX_AGE, MIN_HISTORY_CANDLES, TICK_MAX_AGE
-from binary_bot.data.data_validator import assess_quality
+from binary_bot.data.data_validator import assess_quality, validate_tick
 from binary_bot.data.types import Candle, Direction, Tick
 from binary_bot.indicators.volatility import regime_from_candles
 from binary_bot.research.expiry import (
@@ -133,7 +133,11 @@ class Backtester:
 
             cutoff = entry_candle.time - timedelta(minutes=1)
             tick_end = bisect_right(tick_times, cutoff)
-            visible_ticks = tick_history[max(0, tick_end - 2000) : tick_end]
+            visible_ticks = [
+                tick
+                for tick in tick_history[max(0, tick_end - 2000) : tick_end]
+                if validate_tick(tick, now=cutoff).valid
+            ]
             spread = visible_ticks[-1].spread if visible_ticks else None
             try:
                 regime = regime_from_candles(history[-300:], spread=spread)
