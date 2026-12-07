@@ -15,8 +15,9 @@ connection_timeout = 10.0
 # server_utc_offset_hours = 2.0
 # Broker DST rule for exact historical candle timestamps across a broker DST
 # transition (live tick handling does not use this). 'eu' covers brokers on
-# European rules (last Sunday of March → last Sunday of October), 'us' covers
-# US rules. Leave unset to disable.
+# European rules (last Sunday of March → last Sunday of October); 'us' covers
+# U.S. Eastern rules (second Sunday of March → first Sunday of November,
+# UTC−5/UTC−4). Leave unset to disable.
 # broker_dst_rule = "eu"
 tick_diagnostics = true   # per-tick diagnostic log lines; set false to silence
 tick_max_age_seconds = 10.0
