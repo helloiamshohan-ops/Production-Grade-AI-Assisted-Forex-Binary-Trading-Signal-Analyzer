@@ -1,0 +1,134 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release (must match the package version)"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build Windows release
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install
+        run: pip install -e ".[dev,mt5]"
+      - name: Determine and verify version
+        id: version
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            REQUESTED="${{ github.event.inputs.version }}"
+          else
+            REQUESTED="${GITHUB_REF_NAME#v}"
+          fi
+          python - "$REQUESTED" <<'PY'
+          import sys
+
+          sys.path.insert(0, "src")
+          from binary_bot import __version__
+
+          requested = sys.argv[1]
+          if requested != __version__:
+              raise SystemExit(
+                  f"requested version {requested!r} does not match package version {__version__!r}"
+              )
+          print(f"version OK: {__version__}")
+          PY
+          echo "version=${REQUESTED}" >> "$GITHUB_OUTPUT"
+          echo "VERSION=${REQUESTED}" >> "$GITHUB_ENV"
+      - name: Run tests
+        run: pytest -q
+      - name: Build executable
+        run: python scripts/build_windows.py --clean
+      - name: Validate executable
+        run: python scripts/validate_release.py dist/BinaryBot.exe
+      - name: Create archive and provenance
+        shell: bash
+        run: |
+          sha256sum dist/BinaryBot.exe | awk '{print $1}' > "dist/BinaryBot-${VERSION}.sha256"
+          python -m zipfile -c "dist/BinaryBot-${VERSION}-win64.zip" dist/BinaryBot.exe
+          python - "$VERSION" <<'PY'
+          import datetime
+          import hashlib
+          import json
+          import pathlib
+          import subprocess
+          import sys
+
+          version = sys.argv[1]
+          exe = pathlib.Path("dist/BinaryBot.exe")
+          digest = hashlib.sha256(exe.read_bytes()).hexdigest()
+          commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          payload = {
+              "artifact": exe.name,
+              "sha256": digest,
+              "size_bytes": exe.stat().st_size,
+              "version": version,
+              "commit": commit,
+              "built_at_utc": datetime.datetime.now(datetime.UTC).isoformat(),
+              "runner_os": "windows-latest",
+              "tool": "PyInstaller",
+          }
+          pathlib.Path("dist/provenance.json").write_text(
+              json.dumps(payload, indent=2) + "\n", encoding="utf-8"
+          )
+          print(json.dumps(payload, indent=2))
+          PY
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-binarybot
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub release
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-binarybot
+          path: dist
+      - name: Publish release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PRERELEASE=""
+          case "$VERSION" in
+            0.*) PRERELEASE="--prerelease" ;;
+          esac
+          gh release create "v${VERSION}" \
+            "dist/BinaryBot.exe" \
+            "dist/BinaryBot-${VERSION}-win64.zip" \
+            "dist/BinaryBot-${VERSION}.sha256" \
+            "dist/provenance.json" \
+            --title "Binary Bot v${VERSION}" \
+            --notes-file RELEASE_NOTES.md \
+            --target "${GITHUB_SHA}" \
+            ${PRERELEASE}

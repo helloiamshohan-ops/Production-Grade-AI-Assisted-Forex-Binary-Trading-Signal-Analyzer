@@ -1,0 +1,124 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  checks: write
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint and type-check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dev dependencies
+        run: pip install -e ".[dev]"
+      - name: Ruff
+        run: ruff check src tests scripts
+      - name: Mypy
+        run: mypy src
+      - name: Validate workflow YAML
+        run: |
+          pip install -q pyyaml
+          python - <<'PY'
+          import pathlib
+          import yaml
+
+          for path in sorted(pathlib.Path(".github/workflows").glob("*.yml")):
+              yaml.safe_load(path.read_text())
+              print(f"ok: {path}")
+          PY
+
+  test-linux:
+    name: Tests (Ubuntu)
+    runs-on: ubuntu-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install system Qt libraries
+        run: sudo apt-get update && sudo apt-get install -y libgl1 libegl1 libxkbcommon0 libfontconfig1
+      - name: Install dependencies
+        run: pip install -e ".[dev]"
+      - name: Run tests
+        run: pytest -m "not gui" --cov=binary_bot --cov-report=term-missing --cov-report=xml
+      - name: Upload coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-linux
+          path: coverage.xml
+          if-no-files-found: ignore
+
+  test-windows:
+    name: Tests (Windows)
+    runs-on: windows-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -e ".[dev,mt5]"
+      - name: Environment check
+        run: python scripts/environment_check.py
+      - name: Unit tests
+        run: pytest tests/unit -q
+      - name: Strategy and research tests
+        run: pytest tests/strategies tests/research -q
+      - name: Integration tests
+        id: integration
+        shell: bash
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          pytest tests/integration -q --tb=short 2>&1 | tee integration.log
+      - name: Report integration output
+        if: always() && steps.integration.outcome == 'failure'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY' > check_run.json
+          import json
+          import os
+
+          text = open("integration.log", encoding="utf-8", errors="replace").read()[-60000:]
+          print(
+              json.dumps(
+                  {
+                      "name": "Windows integration test output",
+                      "head_sha": os.environ["GITHUB_SHA"],
+                      "status": "completed",
+                      "conclusion": "failure",
+                      "output": {"title": "Windows integration tests", "text": text},
+                  }
+              )
+          )
+          PY
+          gh api -X POST "repos/${{ github.repository }}/check-runs" --input check_run.json || true
+      - name: Enforce integration result
+        if: always() && steps.integration.outcome == 'failure'
+        run: exit 1
+      - name: GUI tests
+        run: pytest tests/gui -q
