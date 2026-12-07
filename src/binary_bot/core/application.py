@@ -25,6 +25,7 @@ from binary_bot.data.reconnect import ReconnectManager
 from binary_bot.data.symbol_mapper import SymbolMapper
 from binary_bot.data.synthetic_feed import SyntheticDataSource
 from binary_bot.data.types import ConnectionState, DataSourceStatus
+from binary_bot.monitoring.beta_log import BetaSignalLogger
 from binary_bot.monitoring.diagnostics import DiagnosticsCollector
 from binary_bot.monitoring.health import HealthMonitor
 from binary_bot.monitoring.metrics import MetricsRegistry
@@ -34,12 +35,13 @@ from binary_bot.signals.outcomes import OutcomeResolver
 from binary_bot.signals.publisher import SignalPublisher
 from binary_bot.signals.validator import SignalValidator
 from binary_bot.storage.database import Database
+from binary_bot.storage.models import EVENT_SUPPRESSED
 from binary_bot.storage.repositories import RepositorySet
 from binary_bot.strategies.strategy_manager import StrategyManager
 from binary_bot.synchronization.candle_scheduler import CandleScheduler
 from binary_bot.utils.logging import configure_logging, get_logger
 from binary_bot.utils.paths import ensure_runtime_dirs
-from binary_bot.utils.time_utils import floor_minute, utc_now
+from binary_bot.utils.time_utils import candle_id, floor_minute, utc_now
 
 log = get_logger("core.application", "lifecycle")
 
@@ -59,6 +61,9 @@ class Application:
         self._publisher: SignalPublisher | None = None
         self._outcomes: OutcomeResolver | None = None
         self._reconnect: ReconnectManager | None = None
+        self._beta: BetaSignalLogger | None = None
+        self._pending_events: dict[tuple[str, str], str] = {}
+        self._events_lock = threading.Lock()
         self._db: Database | None = None
         self._repos: RepositorySet | None = None
         self._symbol_mapper = SymbolMapper(settings.mt5.symbol_overrides)
@@ -84,6 +89,10 @@ class Application:
     @property
     def publisher(self) -> SignalPublisher | None:
         return self._publisher
+
+    @property
+    def beta_logger(self) -> BetaSignalLogger | None:
+        return self._beta
 
     @property
     def scheduler(self) -> CandleScheduler | None:
@@ -124,6 +133,10 @@ class Application:
                 raise RuntimeError("database integrity check failed")
             self._repos = RepositorySet(self._db)
             self.health.set("database", True, "connected", schema=self._db.schema_version())
+            self._beta = BetaSignalLogger(
+                self._repos,
+                source="synthetic" if self.settings.is_synthetic else "mt5",
+            )
 
             self._source = self._create_source()
             self._connection = self._source.connect()
@@ -362,7 +375,7 @@ class Application:
         results = self._manager.evaluate_symbol(symbol, context, cutoff)
         quality = context.quality.score if context.quality else 0.0
         generator = SignalGenerator(self.settings)
-        return generator.generate(
+        candidate = generator.generate(
             symbol,
             results,
             regime=context.regime,
@@ -370,6 +383,20 @@ class Application:
             prepared_at=self._clock().now(),
             cutoff=cutoff,
         )
+        if candidate is not None and self._beta is not None:
+            event_id = self._beta.record_candidate(
+                pair=symbol,
+                boundary=boundary,
+                cutoff=cutoff,
+                candidate=candidate,
+                results=results,
+                regime=context.regime,
+                data_quality=quality,
+            )
+            if event_id is not None:
+                with self._events_lock:
+                    self._pending_events[(symbol, candle_id(boundary))] = event_id
+        return candidate
 
     def _publish(self, symbol: str, boundary, candidate, observed) -> None:
         if self._feed is None or self._publisher is None:
@@ -384,9 +411,33 @@ class Application:
     def _on_suppressed(self, event: SignalSuppressed) -> None:
         self.diagnostics.suppression(event.symbol, event.candle_id, event.reason)
         self.metrics.incr("signals_suppressed")
+        if self._beta is None:
+            return
+        with self._events_lock:
+            event_id = self._pending_events.pop((event.symbol, event.candle_id), None)
+        if event_id is not None:
+            self._beta.record_rejection(
+                event_id=event_id, status=EVENT_SUPPRESSED, reason=event.reason
+            )
 
     def _on_published(self, event: SignalPublished) -> None:
         self.metrics.incr("signals_published")
+        if self._beta is None:
+            return
+        with self._events_lock:
+            event_id = self._pending_events.pop((event.symbol, event.candle_id), None)
+        if event_id is None:
+            return
+        if event.entry_price is None or event.expiry_time is None:
+            return
+        self._beta.record_publication(
+            event_id=event_id,
+            signal_id=event.signal_id,
+            publication_latency_ms=event.publication_latency_ms or 0.0,
+            entry_price=event.entry_price,
+            entry_time=event.published_at,
+            expiry_time=event.expiry_time,
+        )
 
     # -- snapshots ----------------------------------------------------------- #
     def snapshot(self) -> dict[str, object]:

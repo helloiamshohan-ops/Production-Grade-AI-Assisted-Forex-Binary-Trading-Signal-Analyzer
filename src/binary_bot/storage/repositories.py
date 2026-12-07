@@ -19,8 +19,10 @@ from binary_bot.storage.models import (
     MarketSnapshotRecord,
     PerformanceRecord,
     ResearchExperimentRecord,
+    SignalEventRecord,
     SignalOutcomeRecord,
     SignalRecord,
+    StrategyEvaluationEventRecord,
     StrategyEvaluationRecord,
 )
 from binary_bot.utils.logging import get_logger
@@ -612,6 +614,297 @@ class SignalOutcomeRepository:
         ]
 
 
+class SignalEventRepository:
+    """Controlled-beta lifecycle log (one row per candidate boundary)."""
+
+    def __init__(self, db: Database) -> None:
+        self._db = db
+
+    def insert(self, record: SignalEventRecord) -> None:
+        with self._db.transaction() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO signal_events
+                (id, pair, candle_id, boundary_utc, cutoff_utc, status, source,
+                 direction, strength, confidence, regime, data_quality, reason,
+                 triggered_strategy, supporting_strategies, publication_latency_ms,
+                 signal_id, entry_price, entry_time_utc, expiry_time_utc,
+                 exit_price, exit_time_utc, resolved_at_utc, outcome, created_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                """,
+                (
+                    record.id,
+                    record.pair,
+                    record.candle_id,
+                    _iso(record.boundary),
+                    _iso(record.cutoff),
+                    record.status,
+                    record.source,
+                    record.direction,
+                    record.strength,
+                    record.confidence,
+                    record.regime,
+                    record.data_quality,
+                    record.reason,
+                    record.triggered_strategy,
+                    _dump(list(record.supporting_strategies)),
+                    record.publication_latency_ms,
+                    record.signal_id,
+                    record.entry_price,
+                    _iso(record.entry_time),
+                    _iso(record.expiry_time),
+                    record.exit_price,
+                    _iso(record.exit_time),
+                    _iso(record.resolved_at),
+                    record.outcome,
+                    _iso(record.created_at),
+                ),
+            )
+
+    def update_publication(
+        self,
+        event_id: str,
+        *,
+        signal_id: str,
+        publication_latency_ms: float,
+        entry_price: float,
+        entry_time: datetime,
+        expiry_time: datetime,
+    ) -> None:
+        with self._db.transaction() as conn:
+            conn.execute(
+                """
+                UPDATE signal_events
+                SET status = ?, signal_id = ?, publication_latency_ms = ?,
+                    entry_price = ?, entry_time_utc = ?, expiry_time_utc = ?
+                WHERE id = ?
+                """,
+                (
+                    "PUBLISHED",
+                    signal_id,
+                    float(publication_latency_ms),
+                    float(entry_price),
+                    _iso(entry_time),
+                    _iso(expiry_time),
+                    event_id,
+                ),
+            )
+
+    def update_rejection(self, event_id: str, *, status: str, reason: str) -> None:
+        with self._db.transaction() as conn:
+            conn.execute(
+                "UPDATE signal_events SET status = ?, reason = ? WHERE id = ?",
+                (status, reason, event_id),
+            )
+
+    def update_outcome(
+        self,
+        signal_id: str,
+        *,
+        outcome: str,
+        exit_price: float,
+        exit_time: datetime,
+        resolved_at: datetime,
+    ) -> bool:
+        with self._db.transaction() as conn:
+            cursor = conn.execute(
+                """
+                UPDATE signal_events
+                SET status = ?, outcome = ?, exit_price = ?,
+                    exit_time_utc = ?, resolved_at_utc = ?
+                WHERE signal_id = ?
+                """,
+                (
+                    "RESOLVED",
+                    outcome,
+                    float(exit_price),
+                    _iso(exit_time),
+                    _iso(resolved_at),
+                    signal_id,
+                ),
+            )
+            return cursor.rowcount > 0
+
+    def mark_unresolved(self, signal_id: str, *, checked_at: datetime) -> bool:
+        """Flag a published signal that is past expiry but unobservable."""
+        with self._db.transaction() as conn:
+            cursor = conn.execute(
+                """
+                UPDATE signal_events
+                SET status = ?, resolved_at_utc = ?,
+                    reason = 'no observable tick at or after expiry yet'
+                WHERE signal_id = ? AND status = ?
+                """,
+                ("UNRESOLVED", _iso(checked_at), signal_id, "PUBLISHED"),
+            )
+            return cursor.rowcount > 0
+
+    def get(self, event_id: str) -> SignalEventRecord | None:
+        row = self._db.query_one("SELECT * FROM signal_events WHERE id = ?", (event_id,))
+        return self._row_to_event(row) if row else None
+
+    def list_events(
+        self,
+        *,
+        pair: str | None = None,
+        status: str | None = None,
+        source: str | None = None,
+        start: datetime | None = None,
+        end: datetime | None = None,
+        limit: int = 5000,
+        offset: int = 0,
+    ) -> list[SignalEventRecord]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if pair:
+            clauses.append("pair = ?")
+            params.append(pair)
+        if status:
+            clauses.append("status = ?")
+            params.append(status)
+        if source:
+            clauses.append("source = ?")
+            params.append(source)
+        if start:
+            clauses.append("boundary_utc >= ?")
+            params.append(_iso(start))
+        if end:
+            clauses.append("boundary_utc <= ?")
+            params.append(_iso(end))
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.extend([int(limit), int(offset)])
+        rows = self._db.query(
+            f"SELECT * FROM signal_events {where} ORDER BY boundary_utc DESC LIMIT ? OFFSET ?",
+            tuple(params),
+        )
+        return [self._row_to_event(row) for row in rows]
+
+    def count_by_status(self, *, source: str | None = None) -> dict[str, int]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if source:
+            clauses.append("source = ?")
+            params.append(source)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        rows = self._db.query(
+            f"SELECT status, COUNT(*) AS n FROM signal_events {where} GROUP BY status",
+            tuple(params),
+        )
+        return {row["status"]: int(row["n"]) for row in rows}
+
+    def distinct_sources(self) -> list[str]:
+        rows = self._db.query(
+            "SELECT DISTINCT source FROM signal_events ORDER BY source"
+        )
+        return [row["source"] for row in rows]
+
+    @staticmethod
+    def _row_to_event(row: sqlite3.Row) -> SignalEventRecord:
+        return SignalEventRecord(
+            id=row["id"],
+            pair=row["pair"],
+            candle_id=row["candle_id"],
+            boundary=datetime.fromisoformat(row["boundary_utc"]),
+            cutoff=datetime.fromisoformat(row["cutoff_utc"]),
+            status=row["status"],
+            source=row["source"],
+            created_at=datetime.fromisoformat(row["created_at"]),
+            direction=row["direction"],
+            strength=row["strength"],
+            confidence=row["confidence"],
+            regime=row["regime"],
+            data_quality=row["data_quality"],
+            reason=row["reason"],
+            triggered_strategy=row["triggered_strategy"],
+            supporting_strategies=tuple(json.loads(row["supporting_strategies"] or "[]")),
+            publication_latency_ms=row["publication_latency_ms"],
+            signal_id=row["signal_id"],
+            entry_price=row["entry_price"],
+            entry_time=(
+                datetime.fromisoformat(row["entry_time_utc"])
+                if row["entry_time_utc"]
+                else None
+            ),
+            expiry_time=(
+                datetime.fromisoformat(row["expiry_time_utc"])
+                if row["expiry_time_utc"]
+                else None
+            ),
+            exit_price=row["exit_price"],
+            exit_time=(
+                datetime.fromisoformat(row["exit_time_utc"]) if row["exit_time_utc"] else None
+            ),
+            resolved_at=(
+                datetime.fromisoformat(row["resolved_at_utc"])
+                if row["resolved_at_utc"]
+                else None
+            ),
+            outcome=row["outcome"],
+        )
+
+
+class StrategyEvaluationEventRepository:
+    """Per-boundary strategy evaluations for the controlled-beta log."""
+
+    def __init__(self, db: Database) -> None:
+        self._db = db
+
+    def insert_many(self, records: Iterable[StrategyEvaluationEventRecord]) -> None:
+        with self._db.transaction() as conn:
+            for record in records:
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO strategy_evaluation_events
+                    (id, event_id, pair, candle_id, strategy, evaluated_at_utc,
+                     direction, strength, confidence, regime, sample_size,
+                     passed, reason, details)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    """,
+                    (
+                        record.id,
+                        record.event_id,
+                        record.pair,
+                        record.candle_id,
+                        record.strategy,
+                        _iso(record.evaluated_at),
+                        record.direction,
+                        record.strength,
+                        record.confidence,
+                        record.regime,
+                        int(record.sample_size),
+                        1 if record.passed else 0,
+                        record.reason,
+                        _dump(record.details),
+                    ),
+                )
+
+    def list_for_event(self, event_id: str) -> list[StrategyEvaluationEventRecord]:
+        rows = self._db.query(
+            "SELECT * FROM strategy_evaluation_events WHERE event_id = ? ORDER BY strategy",
+            (event_id,),
+        )
+        return [self._row_to_record(row) for row in rows]
+
+    @staticmethod
+    def _row_to_record(row: sqlite3.Row) -> StrategyEvaluationEventRecord:
+        return StrategyEvaluationEventRecord(
+            id=row["id"],
+            event_id=row["event_id"],
+            pair=row["pair"],
+            candle_id=row["candle_id"],
+            strategy=row["strategy"],
+            evaluated_at=datetime.fromisoformat(row["evaluated_at_utc"]),
+            direction=row["direction"],
+            strength=row["strength"],
+            confidence=row["confidence"],
+            regime=row["regime"],
+            sample_size=int(row["sample_size"]),
+            passed=bool(row["passed"]),
+            reason=row["reason"],
+            details=json.loads(row["details"] or "{}"),
+        )
+
+
 class RepositorySet:
     """Convenience container wiring all repositories to one database."""
 
@@ -619,6 +912,8 @@ class RepositorySet:
         self.db = db
         self.signals = SignalRepository(db)
         self.evaluations = StrategyEvaluationRepository(db)
+        self.events = SignalEventRepository(db)
+        self.evaluation_events = StrategyEvaluationEventRepository(db)
         self.snapshots = SnapshotRepository(db)
         self.performance = PerformanceRepository(db)
         self.connection_events = ConnectionEventRepository(db)

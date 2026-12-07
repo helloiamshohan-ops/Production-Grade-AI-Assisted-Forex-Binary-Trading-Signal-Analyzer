@@ -155,6 +155,10 @@ class Database:
             "strategy_evaluations": (
                 "DELETE FROM strategy_evaluations WHERE evaluated_at < ?"
             ),
+            "signal_events": "DELETE FROM signal_events WHERE created_at < ?",
+            "strategy_evaluation_events": (
+                "DELETE FROM strategy_evaluation_events WHERE evaluated_at_utc < ?"
+            ),
         }
         with self.transaction() as conn:
             for table, statement in statements.items():

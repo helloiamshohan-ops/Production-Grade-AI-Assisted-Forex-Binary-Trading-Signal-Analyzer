@@ -86,7 +86,9 @@ class OutcomeResolver(threading.Thread):
                 now=reference,
             )
             if evaluation is None:
-                # No qualifying tick observed yet - retry on a later pass.
+                # No qualifying tick observed yet - retry on a later pass and
+                # flag the beta event as unresolved (never guess an outcome).
+                self._mark_unresolved(signal.id, reference)
                 continue
             self._repos.outcomes.upsert(
                 SignalOutcomeRecord(
@@ -101,6 +103,7 @@ class OutcomeResolver(threading.Thread):
                     ),
                 )
             )
+            self._record_outcome(signal.id, evaluation, reference)
             self._bus.publish(
                 SignalResolved(
                     signal_id=signal.id,
@@ -123,3 +126,22 @@ class OutcomeResolver(threading.Thread):
                 evaluation.exit_price,
             )
         return resolved
+
+    # -- beta event log helpers (best-effort) -------------------------------- #
+    def _record_outcome(self, signal_id: str, evaluation, reference: datetime) -> None:
+        try:
+            self._repos.events.update_outcome(
+                signal_id,
+                outcome=evaluation.outcome,
+                exit_price=evaluation.exit_price,
+                exit_time=evaluation.exit_time or reference,
+                resolved_at=reference,
+            )
+        except Exception:  # noqa: BLE001 - logging must never break resolution
+            log.exception("Beta outcome update failed for %s", signal_id)
+
+    def _mark_unresolved(self, signal_id: str, reference: datetime) -> None:
+        try:
+            self._repos.events.mark_unresolved(signal_id, checked_at=reference)
+        except Exception:  # noqa: BLE001
+            log.exception("Beta unresolved update failed for %s", signal_id)

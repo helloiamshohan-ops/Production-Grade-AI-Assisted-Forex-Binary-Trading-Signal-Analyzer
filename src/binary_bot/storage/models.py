@@ -10,6 +10,16 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
+# Controlled-beta event lifecycle statuses (``signal_events.status``).
+EVENT_CANDIDATE = "CANDIDATE"
+EVENT_REJECTED = "REJECTED"
+EVENT_SUPPRESSED = "SUPPRESSED"
+EVENT_PUBLISHED = "PUBLISHED"
+EVENT_RESOLVED = "RESOLVED"
+EVENT_UNRESOLVED = "UNRESOLVED"
+PUBLISHED_STATUSES = (EVENT_PUBLISHED, EVENT_RESOLVED, EVENT_UNRESOLVED)
+RESOLVED_STATUSES = (EVENT_RESOLVED,)
+
 
 @dataclass(slots=True)
 class SignalRecord:
@@ -105,6 +115,75 @@ class ResearchExperimentRecord:
     started_at: datetime | None = None
     finished_at: datetime | None = None
     result: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(slots=True)
+class SignalEventRecord:
+    """One boundary decision in the controlled-beta log.
+
+    A row is created for every eligible directional candidate and then updated in
+    place as it moves through validation, publication, expiry and outcome
+    resolution. ``source`` distinguishes live MT5 data from synthetic fixtures so
+    the two can never be pooled in a performance report.
+    """
+
+    id: str
+    pair: str
+    candle_id: str
+    boundary: datetime
+    cutoff: datetime
+    status: str  # CANDIDATE | REJECTED | SUPPRESSED | PUBLISHED | RESOLVED | UNRESOLVED
+    source: str  # mt5 | synthetic | test
+    created_at: datetime
+    direction: str | None = None
+    strength: float | None = None
+    confidence: float | None = None
+    regime: str | None = None
+    data_quality: float | None = None
+    reason: str | None = None
+    triggered_strategy: str | None = None
+    supporting_strategies: tuple[str, ...] = ()
+    publication_latency_ms: float | None = None
+    signal_id: str | None = None
+    entry_price: float | None = None
+    entry_time: datetime | None = None
+    expiry_time: datetime | None = None
+    exit_price: float | None = None
+    exit_time: datetime | None = None
+    resolved_at: datetime | None = None
+    outcome: str | None = None
+
+    @property
+    def is_published(self) -> bool:
+        return self.status in {"PUBLISHED", "RESOLVED", "UNRESOLVED"}
+
+    @property
+    def is_resolved(self) -> bool:
+        return self.status == "RESOLVED"
+
+    @property
+    def is_pending(self) -> bool:
+        return self.is_published and not self.is_resolved
+
+
+@dataclass(slots=True)
+class StrategyEvaluationEventRecord:
+    """A single strategy evaluation belonging to a boundary event."""
+
+    id: str
+    event_id: str
+    pair: str
+    candle_id: str
+    strategy: str
+    evaluated_at: datetime
+    direction: str | None = None
+    strength: float | None = None
+    confidence: float | None = None
+    regime: str | None = None
+    sample_size: int = 0
+    passed: bool = False
+    reason: str | None = None
+    details: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(slots=True)

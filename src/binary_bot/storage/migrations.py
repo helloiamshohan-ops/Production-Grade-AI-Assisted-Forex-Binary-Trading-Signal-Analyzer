@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 from binary_bot.utils.time_utils import utc_now
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 @dataclass(frozen=True)
@@ -178,6 +178,65 @@ MIGRATIONS: tuple[Migration, ...] = (
             "CREATE INDEX IF NOT EXISTS idx_conn_time ON connection_events(created_at)",
             "CREATE INDEX IF NOT EXISTS idx_logs_ts ON app_logs(ts)",
             "CREATE INDEX IF NOT EXISTS idx_research_status ON research_experiments(status)",
+        ),
+    ),
+    Migration(
+        version=2,
+        name="beta_signal_event_log",
+        statements=(
+            """
+            CREATE TABLE IF NOT EXISTS signal_events (
+                id TEXT PRIMARY KEY,
+                pair TEXT NOT NULL,
+                candle_id TEXT NOT NULL,
+                boundary_utc TEXT NOT NULL,
+                cutoff_utc TEXT NOT NULL,
+                status TEXT NOT NULL,
+                source TEXT NOT NULL DEFAULT 'mt5',
+                direction TEXT,
+                strength REAL,
+                confidence REAL,
+                regime TEXT,
+                data_quality REAL,
+                reason TEXT,
+                triggered_strategy TEXT,
+                supporting_strategies TEXT,
+                publication_latency_ms REAL,
+                signal_id TEXT,
+                entry_price REAL,
+                entry_time_utc TEXT,
+                expiry_time_utc TEXT,
+                exit_price REAL,
+                exit_time_utc TEXT,
+                resolved_at_utc TEXT,
+                outcome TEXT,
+                created_at TEXT NOT NULL
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS strategy_evaluation_events (
+                id TEXT PRIMARY KEY,
+                event_id TEXT NOT NULL,
+                pair TEXT NOT NULL,
+                candle_id TEXT NOT NULL,
+                strategy TEXT NOT NULL,
+                evaluated_at_utc TEXT NOT NULL,
+                direction TEXT,
+                strength REAL,
+                confidence REAL,
+                regime TEXT,
+                sample_size INTEGER NOT NULL DEFAULT 0,
+                passed INTEGER NOT NULL DEFAULT 0,
+                reason TEXT,
+                details TEXT
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_events_pair ON signal_events(pair, boundary_utc)",
+            "CREATE INDEX IF NOT EXISTS idx_events_status ON signal_events(status)",
+            "CREATE INDEX IF NOT EXISTS idx_events_source ON signal_events(source)",
+            "CREATE INDEX IF NOT EXISTS idx_events_signal ON signal_events(signal_id)",
+            "CREATE INDEX IF NOT EXISTS idx_strat_ev_event ON strategy_evaluation_events(event_id)",
+            "CREATE INDEX IF NOT EXISTS idx_strat_ev_pair ON strategy_evaluation_events(pair, candle_id)",
         ),
     ),
 )
