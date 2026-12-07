@@ -66,7 +66,7 @@ class SignalPublisher:
 
         decision = self._validator.validate(candidate, regime=regime)
         if not decision.passed:
-            self._suppress(symbol, cid, boundary, decision.summary)
+            self._suppress(symbol, cid, boundary, decision.summary, kind="rejected")
             return None
 
         reason = self._dedup.check(symbol, cid, boundary)
@@ -183,12 +183,21 @@ class SignalPublisher:
         )
         return published
 
-    def _suppress(self, symbol: str, candle_id_value: str, boundary: datetime, reason: str) -> None:
+    def _suppress(
+        self,
+        symbol: str,
+        candle_id_value: str,
+        boundary: datetime,
+        reason: str,
+        *,
+        kind: str = "suppressed",
+    ) -> None:
         log.info("SUPPRESSED %s @ %s: %s", symbol, candle_id_value, reason)
         self._bus.publish(
             SignalSuppressed(
                 symbol=symbol,
                 candle_id=candle_id_value,
                 reason=reason,
+                kind=kind,
             )
         )

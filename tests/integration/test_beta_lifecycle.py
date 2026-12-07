@@ -3,6 +3,7 @@
 from datetime import timedelta
 
 from binary_bot.core.event_bus import EventBus
+from binary_bot.core.events import SignalSuppressed
 from binary_bot.data.symbol_context import SymbolContext
 from binary_bot.data.types import Direction, Tick
 from binary_bot.monitoring.beta_log import BetaSignalLogger
@@ -129,17 +130,36 @@ def test_candidate_rejected_by_validator_is_recorded(settings, repos):
     )
     assert event_id is not None
 
-    publisher = SignalPublisher(settings, repos, EventBus())
+    bus = EventBus()
+    suppressed: list[SignalSuppressed] = []
+    bus.subscribe(SignalSuppressed, suppressed.append)
+    publisher = SignalPublisher(settings, repos, bus)
     assert (
         publisher.publish("EURUSD", boundary, candidate, boundary, context, regime="trending")
         is None
     )
+    assert suppressed and suppressed[0].kind == "rejected"
     logger.record_rejection(
         event_id=event_id, status=EVENT_REJECTED, reason="data quality 0.20 < 0.80"
     )
     event = repos.events.get(event_id)
     assert event.status == EVENT_REJECTED
     assert "data quality" in (event.reason or "")
+
+
+def test_duplicate_publication_emits_suppressed_kind(settings, repos):
+    candles = make_candles(300)
+    boundary = candles[-1].time
+    context = _context(candles)
+    candidate = _candidate(boundary)
+
+    bus = EventBus()
+    suppressed: list[SignalSuppressed] = []
+    bus.subscribe(SignalSuppressed, suppressed.append)
+    publisher = SignalPublisher(settings, repos, bus)
+    assert publisher.publish("EURUSD", boundary, candidate, boundary, context, regime="trending")
+    assert publisher.publish("EURUSD", boundary, candidate, boundary, context, regime="trending") is None
+    assert suppressed and suppressed[-1].kind == "suppressed"
 
 
 def test_published_without_observable_tick_is_unresolved(settings, repos):

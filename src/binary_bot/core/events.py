@@ -71,6 +71,9 @@ class SignalSuppressed:
     candle_id: str
     reason: str
     candidates: tuple[str, ...] = ()
+    # "rejected" = the candidate failed validation gates; "suppressed" = it
+    # passed validation but was not published (conflict, duplicate, no price).
+    kind: str = "suppressed"
 
 
 @dataclass(frozen=True, slots=True)

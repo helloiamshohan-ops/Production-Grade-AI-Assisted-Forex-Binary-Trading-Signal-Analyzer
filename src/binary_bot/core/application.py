@@ -35,7 +35,7 @@ from binary_bot.signals.outcomes import OutcomeResolver
 from binary_bot.signals.publisher import SignalPublisher
 from binary_bot.signals.validator import SignalValidator
 from binary_bot.storage.database import Database
-from binary_bot.storage.models import EVENT_SUPPRESSED
+from binary_bot.storage.models import EVENT_REJECTED, EVENT_SUPPRESSED
 from binary_bot.storage.repositories import RepositorySet
 from binary_bot.strategies.strategy_manager import StrategyManager
 from binary_bot.synchronization.candle_scheduler import CandleScheduler
@@ -416,8 +416,9 @@ class Application:
         with self._events_lock:
             event_id = self._pending_events.pop((event.symbol, event.candle_id), None)
         if event_id is not None:
+            status = EVENT_REJECTED if event.kind == "rejected" else EVENT_SUPPRESSED
             self._beta.record_rejection(
-                event_id=event_id, status=EVENT_SUPPRESSED, reason=event.reason
+                event_id=event_id, status=status, reason=event.reason
             )
 
     def _on_published(self, event: SignalPublished) -> None:

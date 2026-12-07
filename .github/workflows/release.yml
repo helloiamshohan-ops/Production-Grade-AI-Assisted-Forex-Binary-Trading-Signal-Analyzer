@@ -130,4 +130,5 @@ jobs:
             "dist/provenance.json" \
             --title "Binary Bot v${VERSION}" \
             --notes-file RELEASE_NOTES.md \
+            --target "${GITHUB_SHA}" \
             ${PRERELEASE}

@@ -624,6 +624,9 @@ landed since, still on PR #1, all CI-gated:
   **grouped by source** (`monitoring/diagnostics.py`).
 * Database layer hardening: opening/pragma failures now raise a consistent
   `DatabaseError` instead of a raw `sqlite3` exception.
+* Validator-rejected candidates are recorded as `REJECTED` in the beta log
+  (previously `SUPPRESSED`), via a `SignalSuppressed.kind` discriminator;
+  `SUPPRESSED` now means passed-but-not-published.
 * New runbook and gate documents: `docs/WINDOWS_BETA_VALIDATION.md` (the live
   checklist operationalised on Windows), `docs/BETA_EXIT_CRITERIA.md` (the
   four-track, human-sign-off exit gate), plus a beta stability test module

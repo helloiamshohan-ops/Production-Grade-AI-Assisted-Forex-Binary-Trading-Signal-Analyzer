@@ -59,6 +59,11 @@ All notable changes to this project are documented here. The format follows
   boundary events, backup/restore round-trip, corruption refusal, reconnect
   recovery, graceful shutdown.
 
+- Candidates that fail validation gates are now recorded in the beta log as
+  `REJECTED` (via a new `SignalSuppressed.kind` discriminator);
+  `SUPPRESSED` remains reserved for passed-but-not-published outcomes
+  (conflict, duplicate, missing price, missed boundary).
+
 ### Fixed — controlled beta
 - Database opening/pragma failures now raise a consistent `DatabaseError`
   instead of a raw `sqlite3` exception.
