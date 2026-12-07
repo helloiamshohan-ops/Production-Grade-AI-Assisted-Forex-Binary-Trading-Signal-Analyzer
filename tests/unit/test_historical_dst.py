@@ -350,3 +350,57 @@ def test_broker_dst_rule_defaults_and_loads():
 
     assert AppSettings().mt5.broker_dst_rule == ""
     assert AppSettings(mt5={"broker_dst_rule": "eu"}).mt5.broker_dst_rule == "eu"
+
+
+# --------------------------------------------------------------------------- #
+# Current-season anchor must use the UTC transition instant, not UTC clock
+# hours interpreted as broker wall-clock labels.
+# --------------------------------------------------------------------------- #
+def test_eu_spring_transition_anchor_uses_utc_instant():
+    # EU clocks advance at 01:00 UTC. With current broker offset +3 at
+    # 01:30 UTC, the current offset is summer (+3), hence winter is +2.
+    rows = [
+        _wall_epoch(2026, 3, 29, 2, 30),  # winter wall label, +2
+        _wall_epoch(2026, 3, 29, 4, 30),  # summer wall label, +3
+        _wall_epoch(2026, 12, 6, 11, 0),  # winter history, +2
+    ]
+    assigned, _, rule_applied = assign_utc_times(
+        [float(e) for e in rows],
+        3.0,
+        rule="eu",
+        now=datetime(2026, 3, 29, 1, 30, tzinfo=UTC),
+    )
+    assert rule_applied
+    assert assigned == [
+        datetime(2026, 3, 29, 0, 30, tzinfo=UTC),
+        datetime(2026, 3, 29, 1, 30, tzinfo=UTC),
+        datetime(2026, 12, 6, 9, 0, tzinfo=UTC),
+    ]
+
+
+def test_us_spring_transition_anchor_does_not_treat_utc_06_as_local_03():
+    # US Eastern spring switch is 07:00 UTC. At 06:30 UTC the broker is
+    # still on winter time (-5), even though the UTC hour is greater than 3.
+    rows = [_wall_epoch(2026, 3, 8, 1, 30)]
+    assigned, _, rule_applied = assign_utc_times(
+        [float(e) for e in rows],
+        -5.0,
+        rule="us",
+        now=datetime(2026, 3, 8, 6, 30, tzinfo=UTC),
+    )
+    assert rule_applied
+    assert assigned == [datetime(2026, 3, 8, 6, 30, tzinfo=UTC)]
+
+
+def test_us_fall_transition_anchor_remains_summer_until_06_utc():
+    # US Eastern fall switch is 06:00 UTC. At 05:30 UTC the broker is still
+    # on summer time (-4); this row is the first 01:30 pass.
+    rows = [_wall_epoch(2026, 11, 1, 1, 30)]
+    assigned, _, rule_applied = assign_utc_times(
+        [float(e) for e in rows],
+        -4.0,
+        rule="us",
+        now=datetime(2026, 11, 1, 5, 30, tzinfo=UTC),
+    )
+    assert rule_applied
+    assert assigned == [datetime(2026, 11, 1, 5, 30, tzinfo=UTC)]

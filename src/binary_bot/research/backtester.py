@@ -23,9 +23,12 @@ two can never be confused.
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from dataclasses import dataclass, field
 from datetime import timedelta
 
+from binary_bot.config.defaults import CANDLE_MAX_AGE, MIN_HISTORY_CANDLES, TICK_MAX_AGE
+from binary_bot.data.data_validator import assess_quality, validate_tick
 from binary_bot.data.types import Candle, Direction, Tick
 from binary_bot.indicators.volatility import regime_from_candles
 from binary_bot.research.expiry import (
@@ -43,7 +46,7 @@ from binary_bot.strategies.base import StrategyContext
 from binary_bot.strategies.strategy_manager import StrategyManager
 from binary_bot.utils.helpers import new_id
 from binary_bot.utils.logging import get_logger
-from binary_bot.utils.time_utils import candle_id
+from binary_bot.utils.time_utils import as_utc, candle_id
 
 log = get_logger("research.backtester", "research")
 
@@ -97,13 +100,21 @@ class Backtester:
     ) -> BacktestResult:
         """Backtest one symbol.
 
-        ``ticks`` enables the preferred tick-based expiry settlement. Without
-        ticks the OHLC approximation is used (``next_open`` by default).
+        ``ticks`` enables tick-based expiry settlement and cutoff-visible
+        spread/data-quality checks using only ticks for this symbol. Without
+        ticks, the OHLC settlement approximation and a candle-count quality
+        proxy are used; that mode is not an exact live-feed parity test.
         ``include_pre_boundary_candle`` controls whether the candle that closes
         exactly at the entry boundary is part of the decision history; the live
         engine normally cannot see it, so the default is ``False``.
         """
         result = BacktestResult(symbol=symbol)
+        # One sorted, point-in-time tick index serves both live-equivalent
+        # spread gating and strategy context. Future ticks must never enter an
+        # evaluation merely because the full settlement series was supplied.
+        symbol_ticks = [tick for tick in (ticks or []) if tick.symbol == symbol]
+        tick_history = sorted(symbol_ticks, key=lambda tick: as_utc(tick.time))
+        tick_times = [as_utc(tick.time) for tick in tick_history]
         if exit_price_mode not in {NEXT_OPEN_MODE, SAME_CLOSE_MODE}:
             raise ValueError(f"unknown exit price mode: {exit_price_mode}")
         if len(candles) < 90:
@@ -121,16 +132,46 @@ class Backtester:
             result.evaluated_candles += 1
 
             cutoff = entry_candle.time - timedelta(minutes=1)
+            tick_end = bisect_right(tick_times, cutoff)
+            visible_ticks = [
+                tick
+                for tick in tick_history[max(0, tick_end - 2000) : tick_end]
+                if validate_tick(tick, now=cutoff).valid
+            ]
+            spread = visible_ticks[-1].spread if visible_ticks else None
             try:
-                regime = regime_from_candles(history[-300:])
+                regime = regime_from_candles(history[-300:], spread=spread)
             except Exception:  # noqa: BLE001
                 regime = None
+
+            # With a tick history, reproduce the live quality calculation at
+            # this historical cutoff. OHLC-only runs retain an explicitly
+            # approximate candle-count proxy because no tick freshness/spread
+            # evidence exists in that mode.
+            quality = None
+            if visible_ticks:
+                quality = assess_quality(
+                    symbol=symbol,
+                    ticks=visible_ticks,
+                    candles=history[-MIN_HISTORY_CANDLES * 2 :],
+                    min_candles=MIN_HISTORY_CANDLES,
+                    tick_max_age=TICK_MAX_AGE,
+                    candle_max_age=CANDLE_MAX_AGE,
+                    now=cutoff,
+                )
+                quality_score = quality.score
+            else:
+                quality_score = (
+                    0.95 if len(history) >= self._settings.mt5.min_history_candles else 0.7
+                )
+
             context = StrategyContext(
                 symbol=symbol,
                 candles=history,
-                ticks=[],
+                ticks=visible_ticks,
                 cutoff=cutoff,
                 regime=regime.regime if regime else "unknown",
+                data_quality=quality,
             )
             try:
                 strategy_results = self._manager.evaluate(context)
@@ -139,12 +180,11 @@ class Backtester:
                 result.suppressed += 1
                 continue
 
-            quality = 0.95 if len(history) >= self._settings.mt5.min_history_candles else 0.7
             candidate = self._generator.generate(
                 symbol,
                 strategy_results,
                 regime=context.regime,
-                data_quality=quality,
+                data_quality=quality_score,
                 prepared_at=cutoff,
                 cutoff=cutoff,
             )
@@ -160,7 +200,7 @@ class Backtester:
                 candidate.direction,
                 entry_candle,
                 candles[index + 1] if index + 1 < len(candles) else None,
-                ticks,
+                tick_history,
                 exit_price_mode,
                 expiry_seconds,
             )

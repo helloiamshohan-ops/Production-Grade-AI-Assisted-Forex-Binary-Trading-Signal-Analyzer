@@ -33,7 +33,7 @@ Layers:
 from __future__ import annotations
 
 import calendar
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time
 
 RULE_EU = "eu"
 RULE_US = "us"
@@ -66,6 +66,28 @@ def _season_dates(rule: str, year: int) -> tuple[date, date]:
     if rule == RULE_EU:
         return _last_sunday(year, 3), _last_sunday(year, 10)
     return _nth_sunday(year, 3, 2), _nth_sunday(year, 11, 1)
+
+
+def _is_summer_utc(rule: str, moment: datetime) -> bool:
+    """Determine the current broker DST season from the UTC transition instant.
+
+    EU transitions occur at 01:00 UTC; US transitions occur at 07:00 UTC in
+    spring (02:00 EST) and 06:00 UTC in autumn (02:00 EDT). Comparing UTC
+    clock hours as though they were broker wall hours causes one-hour
+    misclassification windows around each transition.
+    """
+    instant = moment.astimezone(UTC) if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
+    spring, fall = _season_dates(rule, instant.year)
+    if rule == RULE_EU:
+        start_hour, end_hour = 1, 1
+    elif rule == RULE_US:
+        start_hour, end_hour = 7, 6
+    else:
+        return False
+
+    start = datetime.combine(spring, time(start_hour), tzinfo=UTC)
+    end = datetime.combine(fall, time(end_hour), tzinfo=UTC)
+    return start <= instant < end
 
 
 def _is_summer_day(rule: str, wall: datetime, winter_offset: float) -> bool:
@@ -116,7 +138,13 @@ def assign_utc_times(
 
     current = float(current_offset_hours)
     wall = [datetime.fromtimestamp(float(e), tz=UTC) for e in epochs]
-    now_wall = now if now is not None else wall[-1]
+    # "now" is a UTC instant supplied by the connector. If omitted,
+    # derive an approximate UTC anchor from the newest broker-wall epoch and
+    # the trusted current offset (not by treating that epoch as UTC).
+    if now is not None:
+        now_utc = now.astimezone(UTC) if now.tzinfo is not None else now.replace(tzinfo=UTC)
+    else:
+        now_utc = datetime.fromtimestamp(float(epochs[-1]) - current * 3600.0, tz=UTC)
     seam_seen = any(
         float(epochs[i]) - float(epochs[i + 1]) > _FALL_BACK_JUMP_SECONDS
         for i in range(count - 1)
@@ -126,7 +154,7 @@ def assign_utc_times(
         merged = [datetime.fromtimestamp(float(e) - current * 3600.0, tz=UTC) for e in epochs]
         return merged, seam_seen, False
 
-    w = current - 1.0 if _is_summer_day(rule, now_wall, current) else current
+    w = current - 1.0 if _is_summer_utc(rule, now_utc) else current
     if abs(w) > _MAX_ABS_OFFSET_HOURS:
         w = current  # implausible; do not magnify a bad input
     s = w + 1.0

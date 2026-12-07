@@ -1,9 +1,14 @@
-"""Strategy monitoring page."""
+"""Per-pair strategy monitoring page.
+
+Each table row represents exactly one (symbol, strategy) evaluation. Results
+from different pairs are never collapsed into an arbitrary first match.
+"""
 
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QHeaderView,
     QLabel,
     QTableWidget,
@@ -13,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from binary_bot.config.defaults import STRATEGY_NAMES
+from binary_bot.gui.strategy_monitor import build_strategy_monitor_rows
 
 
 class StrategiesPage(QWidget):
@@ -20,90 +26,100 @@ class StrategiesPage(QWidget):
         super().__init__(parent)
         self._app = application
         self._store = store
+        self._row_details: list[tuple[str, str, str, str]] = []
         self._columns = (
+            "Pair",
             "Enabled",
             "Strategy",
             "Version",
-            "Last direction",
+            "Direction",
             "Strength",
             "Status",
             "Regime",
             "Sample",
-            "Latest reason",
+            "Reason details",
         )
         self._build()
 
     def _build(self) -> None:
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 12, 12, 12)
-        self._table = QTableWidget(len(STRATEGY_NAMES), len(self._columns), self)
+        self._table = QTableWidget(0, len(self._columns), self)
         self._table.setHorizontalHeaderLabels(self._columns)
         header = self._table.horizontalHeader()
         header.setMinimumSectionSize(56)
         for column in range(len(self._columns) - 1):
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(len(self._columns) - 1, QHeaderView.ResizeMode.Stretch)
-        self._table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self._table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self._table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self._table.setAlternatingRowColors(True)
-        self._details = QLabel("Select a strategy row to inspect the full abstention reason.")
+
+        self._details = QLabel("Select a pair/strategy row to inspect its complete evaluation reason.")
         self._details.setWordWrap(True)
         self._details.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self._details.setObjectName("muted")
-        self._details.setMinimumHeight(48)
+        self._details.setMinimumHeight(52)
+
         layout.addWidget(self._table)
         layout.addWidget(self._details)
-        self._reasons: dict[int, str] = {}
         self._table.itemSelectionChanged.connect(self._show_selected_reason)
 
     def refresh(self) -> None:
         manager = self._app.manager
         strategies = manager.strategies if manager else {}
-        self._reasons.clear()
-        for row, name in enumerate(STRATEGY_NAMES):
-            strategy = strategies.get(name)
-            snapshot = self._store.snapshot.get("symbols", {})
-            # Aggregate the latest evaluation across symbols.
-            direction = "—"
-            strength = "—"
-            status = "—"
-            regime = "—"
-            sample = "—"
-            reason = ""
-            for symbol_data in snapshot.values():
-                result = (symbol_data.get("strategy_results") or {}).get(name)
-                if result:
-                    direction = result.get("direction", "—") or "—"
-                    value = result.get("strength")
-                    strength = f"{value:.2f}" if isinstance(value, (int, float)) else "—"
-                    status = "PASS" if result.get("passed") else "abstain"
-                    regime = result.get("regime", "—") or "—"
-                    sample = str(result.get("sample_size", "—"))
-                    reason = result.get("reason") or ""
-                    break
+        symbol_snapshot = self._store.snapshot.get("symbols", {}) or {}
+        enabled = {
+            name: bool(self._app.settings.strategies.is_enabled(name))
+            for name in STRATEGY_NAMES
+        }
+        rows = build_strategy_monitor_rows(
+            symbol_snapshot,
+            strategy_names=STRATEGY_NAMES,
+            strategy_versions={
+                name: strategy.version
+                for name, strategy in strategies.items()
+            },
+            enabled=enabled,
+        )
 
-            enabled = self._app.settings.strategies.is_enabled(name)
-            check = QTableWidgetItem()
-            check.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled)
-            check.setCheckState(Qt.CheckState.Checked if enabled else Qt.CheckState.Unchecked)
-            self._table.setItem(row, 0, check)
-            self._table.setItem(row, 1, QTableWidgetItem(name))
-            self._table.setItem(row, 2, QTableWidgetItem(strategy.version if strategy else "—"))
-            self._table.setItem(row, 3, QTableWidgetItem(direction))
-            self._table.setItem(row, 4, QTableWidgetItem(strength))
-            self._table.setItem(row, 5, QTableWidgetItem(status))
-            self._table.setItem(row, 6, QTableWidgetItem(regime))
-            self._table.setItem(row, 7, QTableWidgetItem(sample))
-            reason_item = QTableWidgetItem(reason)
-            reason_item.setToolTip(reason)
-            self._table.setItem(row, 8, reason_item)
-            self._reasons[row] = reason
+        self._table.setRowCount(len(rows))
+        self._row_details = []
+        for row_index, row in enumerate(rows):
+            values = (
+                row.symbol,
+                "Yes" if row.enabled else "No",
+                row.strategy,
+                row.version,
+                row.direction,
+                row.strength,
+                row.status,
+                row.regime,
+                row.sample,
+                "Select row for full reason",
+            )
+            for column, value in enumerate(values):
+                item = QTableWidgetItem(value)
+                if column == 9:
+                    item.setToolTip(row.reason)
+                self._table.setItem(row_index, column, item)
+            self._row_details.append((row.symbol, row.strategy, row.status, row.reason))
+
         if self._table.currentRow() >= 0:
             self._show_selected_reason()
+        else:
+            self._details.setText(
+                f"{len(rows)} pair/strategy rows. Select a row to inspect its complete reason."
+            )
 
     def _show_selected_reason(self) -> None:
         row = self._table.currentRow()
-        reason = self._reasons.get(row, "")
-        if not reason:
-            self._details.setText("No abstention reason recorded for the selected strategy.")
+        if row < 0 or row >= len(self._row_details):
+            self._details.setText("Select a pair/strategy row to inspect its complete reason.")
             return
-        self._details.setText(f"Full reason: {reason}")
+        symbol, strategy, status, reason = self._row_details[row]
+        self._details.setText(
+            f"{symbol} · {strategy} · {status}: "
+            f"{reason or 'No evaluation reason recorded.'}"
+        )

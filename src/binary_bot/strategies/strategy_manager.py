@@ -9,6 +9,7 @@ supplied cutoff.
 from __future__ import annotations
 
 import threading
+from dataclasses import replace
 from datetime import datetime
 
 from binary_bot.core.event_bus import EventBus
@@ -76,23 +77,30 @@ class StrategyManager:
     def evaluate(self, context: StrategyContext) -> list[StrategyResult]:
         results: list[StrategyResult] = []
         for strategy in self.enabled_strategies():
-            params = self._settings.strategies.params_for(strategy.name)
-            if params:
-                context.params = {**context.params, **params}
+            # Each strategy receives its own parameter mapping. Mutating a
+            # shared StrategyContext here lets one strategy's overrides leak
+            # into later engines (especially when they reuse parameter names).
+            strategy_context = replace(
+                context,
+                params={
+                    **context.params,
+                    **self._settings.strategies.params_for(strategy.name),
+                },
+            )
             try:
-                result = strategy.evaluate(context)
+                result = strategy.evaluate(strategy_context)
             except Exception as exc:  # noqa: BLE001 - isolate a broken strategy
                 log.exception("Strategy %s failed", strategy.name)
                 result = StrategyResult(
                     strategy=strategy.name,
-                    symbol=context.symbol,
+                    symbol=strategy_context.symbol,
                     direction=Direction.NEUTRAL,
                     strength=0.0,
                     confidence=0.0,
                     passed=False,
                     reason=f"evaluation error: {exc}",
-                    regime=context.regime,
-                    sample_size=len(context.candles),
+                    regime=strategy_context.regime,
+                    sample_size=len(strategy_context.candles),
                     hypothesis=strategy.hypothesis,
                 )
             results.append(result)

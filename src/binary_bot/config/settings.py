@@ -41,8 +41,9 @@ class MT5Settings(BaseModel):
     broker_dst_rule: str = Field(
         default="",
         description="Broker DST rule for exact historical (multi-season) timestamp "
-        "conversion: 'eu' (last Sun Mar → last Sun Oct), 'us' (2nd Sun Mar → 1st "
-        "Sun Nov), or '' (disabled). Live ticks are unaffected.",
+        "conversion: 'eu' (last Sun Mar → last Sun Oct), 'us' (U.S. Eastern: "
+        "2nd Sun Mar → 1st Sun Nov; UTC−5/UTC−4), or '' (disabled). "
+        "Live ticks are unaffected.",
     )
     tick_diagnostics: bool = Field(
         default=True,
