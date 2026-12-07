@@ -6,6 +6,11 @@ name: Validation build
 # predates the PR #3 fixes and cannot be used to validate them.
 
 on:
+  push:
+    # Branch-only: workflow_dispatch cannot be used for a workflow that exists
+    # only on a non-default branch, so the build fires when this file lands.
+    branches: ["arena/51acc438-production-grade-ai-assisted-f"]
+    paths: [".github/workflows/validation-build.yml"]
   workflow_dispatch:
 
 permissions:
