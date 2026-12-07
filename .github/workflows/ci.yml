@@ -98,13 +98,24 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api -X POST "repos/${{ github.repository }}/check-runs" \
-            -f name="Windows integration test output" \
-            -f head_sha="${{ github.sha }}" \
-            -f status="completed" \
-            -f conclusion="failure" \
-            -f output.title="Windows integration tests" \
-            -f output.text="$(tail -c 60000 integration.log)" || true
+          python - <<'PY' > check_run.json
+          import json
+          import os
+
+          text = open("integration.log", encoding="utf-8", errors="replace").read()[-60000:]
+          print(
+              json.dumps(
+                  {
+                      "name": "Windows integration test output",
+                      "head_sha": os.environ["GITHUB_SHA"],
+                      "status": "completed",
+                      "conclusion": "failure",
+                      "output": {"title": "Windows integration tests", "text": text},
+                  }
+              )
+          )
+          PY
+          gh api -X POST "repos/${{ github.repository }}/check-runs" --input check_run.json || true
       - name: Enforce integration result
         if: always() && steps.integration.outcome == 'failure'
         run: exit 1
