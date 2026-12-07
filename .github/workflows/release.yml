@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to release (must match the package version)"
+        description: "Version to release (base version must match the package, e.g. 0.1.0-beta.1 matches 0.1.0)"
         required: true
 
 permissions:
@@ -42,19 +42,7 @@ jobs:
           else
             REQUESTED="${GITHUB_REF_NAME#v}"
           fi
-          python - "$REQUESTED" <<'PY'
-          import sys
-
-          sys.path.insert(0, "src")
-          from binary_bot import __version__
-
-          requested = sys.argv[1]
-          if requested != __version__:
-              raise SystemExit(
-                  f"requested version {requested!r} does not match package version {__version__!r}"
-              )
-          print(f"version OK: {__version__}")
-          PY
+          python scripts/verify_release_version.py "$REQUESTED"
           echo "version=${REQUESTED}" >> "$GITHUB_OUTPUT"
           echo "VERSION=${REQUESTED}" >> "$GITHUB_ENV"
       - name: Run tests

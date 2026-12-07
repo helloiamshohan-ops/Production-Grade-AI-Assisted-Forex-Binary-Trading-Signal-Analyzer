@@ -68,6 +68,13 @@ All notable changes to this project are documented here. The format follows
   (conflict, duplicate, missing price, missed boundary).
 
 ### Fixed — controlled beta
+- **Release version gate accepts prereleases:** the release workflow compared
+  the tag (minus `v`) against `binary_bot.__version__` with exact string
+  equality, so no beta tag (e.g. `v0.1.0-beta.1`) could ever build. The gate is
+  now a tested script — `scripts/verify_release_version.py` — which accepts a
+  requested version when its PEP-440-style base equals the package base
+  (`0.1.0-beta.1` matches `0.1.0`) and fails closed on base mismatch or
+  malformed input. Regression coverage: `tests/unit/test_verify_release_version.py`.
 - Database opening/pragma failures now raise a consistent `DatabaseError`
   instead of a raw `sqlite3` exception.
 
